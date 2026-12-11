@@ -1,0 +1,305 @@
+#include "common.h"
+#include <d3d9.h>
+#include "imgui.h"
+#include "imgui_impl_dx9.h"
+
+typedef HRESULT (WINAPI *CreateDevice_t)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
+typedef HRESULT (WINAPI *Reset_t)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
+typedef HRESULT (WINAPI *Present_t)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
+typedef HRESULT (WINAPI *SetSamplerState_t)(IDirect3DDevice9*, DWORD, D3DSAMPLERSTATETYPE, DWORD);
+static CreateDevice_t o_CreateDevice; static Reset_t o_Reset; static Present_t o_Present; static SetSamplerState_t o_SetSamplerState;
+
+static HWND s_hwnd; static WNDPROC o_WndProc;
+static CRITICAL_SECTION s_cs;
+static bool s_ui = false, s_open = false, s_dirty = false;
+static UINT s_w = 0, s_h = 0, s_maxAniso = 1;
+static volatile LONG s_openFlag = 0;
+#ifdef BENCH
+static volatile LONG b_skip = 0; static LONG b_draws = 0, b_prims = 0, b_statN = 0, b_statLeft = 0; static double b_sumD = 0, b_sumP = 0;
+volatile LONG b_texLog = 0; char b_dumpReq[1024]; volatile LONG b_dumpPending = 0;
+static void BenchDump() {    // "texdump NAME [NAME...]": raw level-0 data of each texture to Z:\tmp\tex_<n>.bin (w h fmt pitch, then rows)
+    if (!b_dumpPending) return; char req[1024]; strcpy(req, b_dumpReq); InterlockedExchange(&b_dumpPending, 0); int n = 0;
+    for (char* t = strtok(req, " "); t; t = strtok(nullptr, " "), n++) {
+        auto* tex = (IDirect3DTexture9*)GameTexture(t); D3DSURFACE_DESC d = {}; D3DLOCKED_RECT r = {}; if (!tex || FAILED(tex->GetLevelDesc(0, &d))) { Log("texdump %s: not found", t); continue; }
+        if (FAILED(tex->LockRect(0, &r, nullptr, D3DLOCK_READONLY))) { Log("texdump %s: lock failed", t); continue; }
+        char fn[64]; snprintf(fn, sizeof fn, "Z:\\tmp\\tex_%d.bin", n); FILE* f = fopen(fn, "wb"); bool dxt = d.Format == D3DFMT_DXT1 || d.Format == D3DFMT_DXT5 || d.Format == D3DFMT_DXT3;
+        UINT rows = dxt ? (d.Height + 3) / 4 : d.Height; uint32_t h4[4] = { d.Width, d.Height, (uint32_t)d.Format, (uint32_t)r.Pitch }; if (f) { fwrite(h4, 4, 4, f); for (UINT y = 0; y < rows; y++) fwrite((char*)r.pBits + y * r.Pitch, 1, r.Pitch, f); fclose(f); }
+        tex->UnlockRect(0); Log("texdump %s: %ux%u fmt %d -> tex_%d.bin", t, d.Width, d.Height, (int)d.Format, n);
+    }
+}
+void BenchStats(int n) { b_sumD = b_sumP = 0; b_statN = n; InterlockedExchange(&b_statLeft, n); }
+#endif
+float g_fps = 0, g_tps = 0;
+bool OverlayOpen() { return s_openFlag != 0; }
+
+bool WritePtr(void** slot, void* value) {
+    if (*slot == value) return false;
+    DWORD old; if (!VirtualProtect(slot, sizeof(void*), PAGE_EXECUTE_READWRITE, &old)) return false;
+    *slot = value; VirtualProtect(slot, sizeof(void*), old, &old); return true;
+}
+
+// ------------------------------------------------------------ input (main thread) -> queue -> UI (render thread)
+struct Ev { UINT m; WPARAM w; LPARAM l; };
+static Ev s_q[256]; static int s_qn = 0;
+static void Push(UINT m, WPARAM w, LPARAM l) { if (s_qn < 256) s_q[s_qn++] = { m, w, l }; }
+static void SetOpen(bool o) {
+    if (o == s_open) return;
+    s_open = o; InterlockedExchange(&s_openFlag, o);
+    if (!o && s_dirty) { s_dirty = false; SaveSettings(); InterlockedExchange(&g_requestSaveOptions, 1); }
+}
+static LRESULT CALLBACK Hook_WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    bool keyMsg = m == WM_KEYDOWN || m == WM_SYSKEYDOWN || m == WM_KEYUP || m == WM_SYSKEYUP;
+#ifdef BENCH
+    if (m == WM_KEYDOWN && w == VK_F12) { b_skip = b_skip == 2 ? 0 : 2; Log("interface only %d", (int)b_skip); return 0; }
+    if (m == WM_KEYDOWN && w == VK_F11) { b_skip = !b_skip; Log("draw calls %s", b_skip ? "skipped" : "on"); return 0; }
+#endif
+    if (keyMsg && (int)w == cfg.menuKey) {
+        if ((m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && !(l & 0x40000000)) { EnterCriticalSection(&s_cs); SetOpen(!s_open); LeaveCriticalSection(&s_cs); }
+        return 0;
+    }
+    if (m == WM_KILLFOCUS || m == WM_ACTIVATEAPP) return CallWindowProcA(o_WndProc, h, m, w, l);
+    if (OverlayOpen()) {
+        if (m == WM_KEYDOWN && w == VK_ESCAPE) { EnterCriticalSection(&s_cs); SetOpen(false); LeaveCriticalSection(&s_cs); return 0; }
+        bool mouse = m >= WM_MOUSEFIRST && m <= WM_MOUSELAST;
+        if (mouse || m == WM_KEYDOWN || m == WM_KEYUP || m == WM_CHAR) {
+            EnterCriticalSection(&s_cs); Push(m, w, l); LeaveCriticalSection(&s_cs);
+            // Releases still reach the game, otherwise a held button would stick.
+            if (m != WM_KEYUP && m != WM_LBUTTONUP && m != WM_RBUTTONUP && m != WM_MBUTTONUP) return 0;
+        }
+    }
+    return CallWindowProcA(o_WndProc, h, m, w, l);
+}
+static ImGuiKey MapKey(WPARAM w) {
+    switch (w) { case VK_TAB: return ImGuiKey_Tab; case VK_LEFT: return ImGuiKey_LeftArrow; case VK_RIGHT: return ImGuiKey_RightArrow;
+        case VK_UP: return ImGuiKey_UpArrow; case VK_DOWN: return ImGuiKey_DownArrow; case VK_RETURN: return ImGuiKey_Enter;
+        case VK_SPACE: return ImGuiKey_Space; case VK_PRIOR: return ImGuiKey_PageUp; case VK_NEXT: return ImGuiKey_PageDown; }
+    return ImGuiKey_None;
+}
+static void DrainInput() {
+    ImGuiIO& io = ImGui::GetIO(); RECT r = { 0, 0, (LONG)s_w, (LONG)s_h }; if (s_hwnd) GetClientRect(s_hwnd, &r);
+    float sx = r.right > 0 ? (float)s_w / r.right : 1, sy = r.bottom > 0 ? (float)s_h / r.bottom : 1;
+    for (int i = 0; i < s_qn; i++) { const Ev& e = s_q[i];
+        if (e.m >= WM_MOUSEFIRST && e.m <= WM_MOUSELAST && e.m != WM_MOUSEWHEEL) io.AddMousePosEvent((short)LOWORD(e.l) * sx, (short)HIWORD(e.l) * sy);
+        switch (e.m) {
+        case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: io.AddMouseButtonEvent(0, true); break;  case WM_LBUTTONUP: io.AddMouseButtonEvent(0, false); break;
+        case WM_RBUTTONDOWN: io.AddMouseButtonEvent(1, true); break;  case WM_RBUTTONUP: io.AddMouseButtonEvent(1, false); break;
+        case WM_MOUSEWHEEL: io.AddMouseWheelEvent(0, (short)HIWORD(e.w) / 120.0f); break;
+        case WM_KEYDOWN: case WM_KEYUP: { ImGuiKey k = MapKey(e.w); if (k != ImGuiKey_None) io.AddKeyEvent(k, e.m == WM_KEYDOWN); } break;
+        case WM_CHAR: if (e.w > 0 && e.w < 0x10000) io.AddInputCharacterUTF16((ImWchar16)e.w); break; }
+    }
+    s_qn = 0;
+}
+
+// ------------------------------------------------------------ anisotropic filtering
+// The game uses anisotropic filtering sparingly (mostly 2x, and not on terrain). Send the chosen level for every smoothly
+// filtered texture that has mip levels, which means world surfaces. Screen-sized buffers have a single level and are left
+// alone, otherwise the whole picture would soften. 0 = leave everything as the game set it.
+static DWORD s_min[16], s_mip[16], s_an[16]; static bool s_chain[16]; static int s_afLive = -1;
+static void ResetSamplers() { for (int i = 0; i < 16; i++) { s_min[i] = D3DTEXF_POINT; s_mip[i] = D3DTEXF_NONE; s_an[i] = 1; s_chain[i] = false; } s_afLive = -1; }
+static int AfLevel() { int a = cfg.anisotropy; if (a > (int)s_maxAniso) a = s_maxAniso; return a < 2 ? 0 : a; }
+static void SendAniso(IDirect3DDevice9* d, DWORD s) {
+    bool force = AfLevel() && s_chain[s] && s_mip[s] != D3DTEXF_NONE && (s_min[s] == D3DTEXF_LINEAR || s_min[s] == D3DTEXF_ANISOTROPIC);
+    o_SetSamplerState(d, s, D3DSAMP_MAXANISOTROPY, force ? AfLevel() : s_an[s]);
+    o_SetSamplerState(d, s, D3DSAMP_MINFILTER, force ? (DWORD)D3DTEXF_ANISOTROPIC : s_min[s]);
+}
+static HRESULT WINAPI Hook_SetSamplerState(IDirect3DDevice9* d, DWORD s, D3DSAMPLERSTATETYPE t, DWORD v) {
+    if (s >= 16 || (t != D3DSAMP_MINFILTER && t != D3DSAMP_MIPFILTER && t != D3DSAMP_MAXANISOTROPY)) return o_SetSamplerState(d, s, t, v);
+    if (t == D3DSAMP_MINFILTER) s_min[s] = v; else if (t == D3DSAMP_MAXANISOTROPY) s_an[s] = v; else { s_mip[s] = v; o_SetSamplerState(d, s, t, v); }
+    SendAniso(d, s); return D3D_OK;
+}
+typedef HRESULT (WINAPI *SetTexture_t)(IDirect3DDevice9*, DWORD, IDirect3DBaseTexture9*); static SetTexture_t o_SetTexture;
+static HRESULT WINAPI Hook_SetTexture(IDirect3DDevice9* d, DWORD s, IDirect3DBaseTexture9* t) {
+#ifdef BENCH
+    if (b_texLog > 0 && t) { static void* seen[512]; static int ns = 0; int k = 0; while (k < ns && seen[k] != t) k++; if (k == ns && ns < 512) { seen[ns++] = t; b_texLog--; IDirect3DTexture9* x = nullptr; D3DSURFACE_DESC sd = {}; if (SUCCEEDED(t->QueryInterface(IID_IDirect3DTexture9, (void**)&x)) && x) { x->GetLevelDesc(0, &sd); x->Release(); } Log("tex stage %lu %p %ux%u fmt %d", s, t, sd.Width, sd.Height, (int)sd.Format); } }
+#endif
+    if (s == 0) t = (IDirect3DBaseTexture9*)IconSwap(t);     // PlayStation button pictures while a PlayStation pad is in use
+    HRESULT h = o_SetTexture(d, s, t);
+    if (s < 16 && t) { bool c = t->GetLevelCount() > 1; if (c != s_chain[s]) { s_chain[s] = c; SendAniso(d, s); } }
+    return h;
+}
+static void RefreshAf(IDirect3DDevice9* d) {
+    if (s_afLive == AfLevel()) return;
+    s_afLive = AfLevel(); for (DWORD i = 0; i < 16; i++) SendAniso(d, i);
+}
+
+#ifdef BENCH   // test builds only: F11 skips the draw calls, so the game's own CPU cost can be measured without a GPU
+typedef HRESULT (WINAPI *D81)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT); static D81 o81;
+typedef HRESULT (WINAPI *D82)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT); static D82 o82;
+typedef HRESULT (WINAPI *D83)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, const void*, UINT); static D83 o83;
+static bool Skip(IDirect3DDevice9* d) { if (b_skip != 2) return b_skip != 0; IDirect3DSurface9 *a = nullptr, *b = nullptr; d->GetRenderTarget(0, &a); d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &b); if (a) a->Release(); if (b) b->Release(); return a != b; }
+static LONG b_fd, b_fp;
+static HRESULT WINAPI H81(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { b_draws++; b_fd++; b_fp += b; return Skip(d) ? D3D_OK : o81(d, t, a, b); }
+static HRESULT WINAPI H82(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { b_draws++; b_fd++; b_fp += f; return Skip(d) ? D3D_OK : o82(d, t, a, b, c, e, f); }
+static HRESULT WINAPI H83(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { b_draws++; b_fd++; b_fp += c; return Skip(d) ? D3D_OK : o83(d, t, a, b, c); }
+#endif
+
+// ------------------------------------------------------------ the panel
+static void Tip(const char* t) { if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", t); }
+static void Check(const char* n, int* v, const char* tip = nullptr) { bool b = *v != 0; if (ImGui::Checkbox(n, &b)) { *v = b; s_dirty = true; } if (tip) Tip(tip); }
+static void Mult(const char* n, float* v, float lo, float hi, const char* tip) { float p = *v * 100; if (ImGui::SliderFloat(n, &p, lo * 100, hi * 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) { *v = p / 100; s_dirty = true; } Tip(tip); }
+// Options the game itself owns: a byte in the player's options.
+static void Native(const char* n, int profileOff, const char* tip) {
+    uint8_t* p = g_gfxPatched ? Profile() : nullptr; uint8_t* e = g_gfxPatched ? Engine() : nullptr;
+    ImGui::BeginDisabled(!p || !e); bool b = p && p[profileOff];
+    if (ImGui::Checkbox(n, &b) && p && e) { p[profileOff] = b; s_dirty = true; InterlockedExchange(&g_requestSaveOptions, 1); }   // the game applies it itself
+    ImGui::EndDisabled(); Tip(tip);
+}
+static void DrawPanel() {
+    ImGuiIO& io = ImGui::GetIO(); float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * .5f, io.DisplaySize.y * .5f), ImGuiCond_Appearing, ImVec2(.5f, .5f));
+    ImGui::SetNextWindowSize(ImVec2(em * 34, io.DisplaySize.y * .84f < em * 42 ? io.DisplaySize.y * .84f : em * 42), ImGuiCond_Appearing);
+    bool keep = true;
+    if (ImGui::Begin("Iron Brigade Reborn", &keep, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::Text("%.0f fps drawn, %.0f game updates per second, %ux%u", g_fps, g_tps, s_w, s_h);
+        if (g_status[0]) ImGui::TextColored(ImVec4(1, .6f, .3f, 1), "%s", g_status);
+        if (ImGui::Button("Clean image")) { ApplyPreset(1); s_dirty = true; }
+        Tip("Turns off depth of field, vignette and film grain.");
+        ImGui::SameLine(); if (ImGui::Button("Original look")) { ApplyPreset(2); s_dirty = true; }
+        Tip("Puts every effect and distance back to how the game shipped. Frame rate is left alone.");
+        ImGui::SameLine(); if (ImGui::Button("Highest quality")) { ApplyPreset(3); s_dirty = true; }
+        ImGui::PushItemWidth(em * 15);
+
+        ImGui::SeparatorText("Frame rate");
+        static const int rates[] = { 30, 60, 90, 120, 144, 165, 240 }; char cur[32]; snprintf(cur, sizeof cur, "%d%s", cfg.frameRate, cfg.frameRate == 30 ? " (original)" : "");
+        if (ImGui::BeginCombo("Frame rate", cur)) { for (int r : rates) { char t[32]; snprintf(t, sizeof t, "%d%s", r, r == 30 ? " (original)" : ""); if (ImGui::Selectable(t, r == cfg.frameRate)) { cfg.frameRate = r; s_dirty = true; } } ImGui::EndCombo(); }
+        Tip("Runs gameplay, animation, physics and camera at this rate. Match it to your monitor.");
+        if (cfg.frameRate != g_activeRate) ImGui::TextColored(ImVec4(1, .8f, .3f, 1), "Restart the game to switch from %d to %d.", g_activeRate, cfg.frameRate);
+        Native("VSync", 0x144, "Stops tearing. Works in fullscreen.");
+        Check("Show frame rate in the corner", &cfg.showFps);
+
+        ImGui::SeparatorText("Camera");
+        uint8_t* p = g_gfxPatched ? Profile() : nullptr; float a = s_h ? (float)s_w / s_h : 16.f / 9; float h = p ? VerticalToHorizontal(*(float*)(p + 0x160), a) : 79;
+        ImGui::BeginDisabled(!p);
+        if (ImGui::SliderFloat("Field of view", &h, 60, 120, "%.0f degrees", ImGuiSliderFlags_AlwaysClamp) && p) { *(float*)(p + 0x160) = HorizontalToVertical(h, a); s_dirty = true; }
+        if (ImGui::IsItemDeactivatedAfterEdit()) InterlockedExchange(&g_requestSaveOptions, 1);     // show the new view right away
+        ImGui::SameLine(); if (ImGui::SmallButton("Default") && p) { *(float*)(p + 0x160) = 50.0f; s_dirty = true; InterlockedExchange(&g_requestSaveOptions, 1); }
+        ImGui::EndDisabled();
+
+        ImGui::SeparatorText("Lens and screen effects");
+        Check("Depth of field", &cfg.dof, "Blurs things that are out of focus.");
+        Check("Vignette", &cfg.vignette, "Darkens the edges of the screen.");
+        Check("Film grain", &cfg.grain);
+        Check("Color grading", &cfg.colorGrade, "Per-level contrast, saturation and tint.");
+        Native("Bloom", 0x15c, "Glow around bright areas."); Mult("Bloom strength", &cfg.bloomStrength, 0, 2, "100% is the original strength.");
+        Check("Fog", &cfg.fog, "Distance and height fog. Turning it off can show the edge of the world.");
+        ImGui::TextDisabled("This game has no motion blur or chromatic aberration.");
+
+        ImGui::SeparatorText("Edges and textures");
+        Native("FXAA", 0x15b, "Smooths jagged edges, slightly softens the image. Less needed at 4K.");
+        static const int afs[] = { 0, 2, 4, 8, 16 }; char ac[24]; snprintf(ac, sizeof ac, cfg.anisotropy ? "%dx" : "Game default", cfg.anisotropy);
+        if (ImGui::BeginCombo("Anisotropic filtering", ac)) { for (int v : afs) { char t[24]; snprintf(t, sizeof t, v ? "%dx" : "Game default", v); if (ImGui::Selectable(t, v == cfg.anisotropy)) { cfg.anisotropy = v; s_dirty = true; } } ImGui::EndCombo(); }
+        Tip("Keeps surfaces sharp when seen at an angle. Subtle in this game, and nearly free on any graphics card.");
+
+        ImGui::SeparatorText("Shadows and distance");
+        Native("Shadows", 0x159, "Sun shadows."); Native("Ambient occlusion (SSAO)", 0x15a, "Soft contact shadows. One of the heavier effects at 4K.");
+        Mult("Shadow distance", &cfg.shadowDistance, .5f, 3, "How far away the sun still casts shadows. Shadows near you stay as sharp as before.");
+        Mult("Draw distance", &cfg.drawDistance, .5f, 4, "How far away smaller objects stay visible. Higher shows more in the distance.");
+        Mult("Object detail", &cfg.lodDistance, .5f, 4, "How far away models and materials keep their full detail. Higher is more detailed.");
+        Mult("Grass", &cfg.grass, 0, 1, "How much grass is drawn. 0% turns it off.");
+        ImGui::SeparatorText("Controllers");
+        Check("More controllers", &cfg.morePads, "PlayStation, Switch and most other pads, shown to the game as Xbox pads. Turn off if Steam Input or DS4Windows already handles your pad.");
+        static const char* icons[] = { "Follow the pad in use", "Xbox", "PlayStation" };
+        if (ImGui::BeginCombo("Button icons", icons[cfg.buttonIcons < 0 || cfg.buttonIcons > 2 ? 0 : cfg.buttonIcons])) { for (int i = 0; i < 3; i++) if (ImGui::Selectable(icons[i], i == cfg.buttonIcons)) { cfg.buttonIcons = i; s_dirty = true; } ImGui::EndCombo(); }
+        Tip("Keyboard prompts appear by themselves when you use the keyboard.");
+        { PadInfo p[8]; int n = PadList(p, 8); static const char* kinds[] = { "Xbox icons", "PlayStation icons", "Xbox icons, Nintendo letters", "Xbox icons" };
+          if (!n) ImGui::TextDisabled(PadsBySdl() ? "No controller connected." : "Only the game's own Xbox controller support is on.");
+          for (int i = 0; i < n; i++) ImGui::Text("%s  (%s%s)", p[i].name, kinds[p[i].kind & 3], p[i].mapped ? "" : ", buttons guessed");
+          if (n > 1) ImGui::TextDisabled("Any of them controls the game."); }
+        ImGui::PopItemWidth();
+        ImGui::Separator(); ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)); ImGui::TextWrapped("Resolution, refresh rate and fullscreen: Help & Options > Settings & Controls > Display Settings."); ImGui::PopStyleColor();
+    }
+    ImGui::End();
+    if (!keep) SetOpen(false);
+}
+static void DrawHud() {
+    ImGuiIO& io = ImGui::GetIO(); float em = ImGui::GetFontSize();
+    const ImGuiWindowFlags fl = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+    if (cfg.showFps) { ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - em * .5f, em * .5f), 0, ImVec2(1, 0)); ImGui::SetNextWindowBgAlpha(.45f); if (ImGui::Begin("##fps", 0, fl)) ImGui::Text("%.0f fps", g_fps); ImGui::End(); }
+    if (g_optionsMenuOpen && !g_nativeMenu && !s_open) { char k[32] = "F10"; GetKeyNameTextA(MapVirtualKeyA(cfg.menuKey, 0) << 16, k, sizeof k);
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * .5f, em), 0, ImVec2(.5f, 0)); ImGui::SetNextWindowBgAlpha(.8f);
+        if (ImGui::Begin("##hint", 0, fl)) ImGui::Text("Press %s for more graphics options: frame rate, depth of field, shadows and more", k); ImGui::End(); }
+}
+
+// ------------------------------------------------------------ render thread
+static void InitUi(IDirect3DDevice9* d) {
+    ImGui::CreateContext(); ImGuiIO& io = ImGui::GetIO(); io.IniFilename = nullptr; io.LogFilename = nullptr;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard; ImGui::StyleColorsDark();
+    ImGuiStyle& s = ImGui::GetStyle(); s.WindowRounding = 4; s.FrameRounding = 2; s.Colors[ImGuiCol_WindowBg].w = .95f;
+    char f[MAX_PATH]; GetWindowsDirectoryA(f, sizeof f); strcat(f, "\\Fonts\\segoeui.ttf");
+    if (GetFileAttributesA(f) == INVALID_FILE_ATTRIBUTES || !io.Fonts->AddFontFromFileTTF(f, 18.0f)) io.Fonts->AddFontDefault();
+    ImGui_ImplDX9_Init(d); s_ui = true; Log("Settings panel ready");
+}
+static void Measure() {
+    static LARGE_INTEGER fq, last; static int n = 0; static uint32_t t0 = 0; static double sinceLog = 0; LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    if (!fq.QuadPart) { QueryPerformanceFrequency(&fq); last = now; return; }
+    n++; double s = (double)(now.QuadPart - last.QuadPart) / fq.QuadPart; if (s < .5) return;
+    uint32_t t = g_gfxPatched ? WorldTicks() : 0; g_fps = (float)(n / s); g_tps = t >= t0 ? (float)((t - t0) / s) : 0; t0 = t; n = 0; last = now;
+    
+#ifdef BENCH
+    static int fr = 0; fr += 1; if (b_skip) { Log("  bench: %.1f fps, %.1f updates/s, %ld draws", g_fps, g_tps, b_draws); } b_draws = 0;
+#endif
+    sinceLog += s; if (sinceLog >= 10) { sinceLog = 0; Log("%.1f fps, %.1f updates/s", g_fps, g_tps); }
+}
+static HRESULT WINAPI Hook_Present(IDirect3DDevice9* d, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
+#ifdef BENCH
+    if (b_statLeft > 0) { b_sumD += b_fd; b_sumP += b_fp; if (--b_statLeft == 0) Log("stats: %.0f draws, %.0f primitives per frame (%ld frames)", b_sumD / b_statN, b_sumP / b_statN, b_statN); }
+    b_fd = 0; b_fp = 0;
+#endif
+    Measure(); IconRefresh(d);
+#ifdef BENCH
+    BenchDump();
+#endif
+    IDirect3DSurface9* bb = nullptr;
+    if (SUCCEEDED(d->TestCooperativeLevel()) && SUCCEEDED(d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) {
+        D3DSURFACE_DESC ds; bb->GetDesc(&ds); s_w = ds.Width; s_h = ds.Height;
+        EnterCriticalSection(&s_cs);
+        if (!s_ui) InitUi(d);
+        RefreshAf(d);
+        if (s_open || cfg.showFps || (g_optionsMenuOpen && !g_nativeMenu)) {
+            IDirect3DSurface9 *rt = nullptr, *z = nullptr; D3DVIEWPORT9 vp; DWORD srgb = 0; d->GetRenderTarget(0, &rt); d->GetDepthStencilSurface(&z); d->GetViewport(&vp); d->GetRenderState(D3DRS_SRGBWRITEENABLE, &srgb);
+            d->SetRenderTarget(0, bb); d->SetDepthStencilSurface(nullptr); d->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+            ImGuiIO& io = ImGui::GetIO(); io.DisplaySize = ImVec2((float)s_w, (float)s_h); io.MouseDrawCursor = s_open;
+            static LARGE_INTEGER fq, lt; LARGE_INTEGER t; if (!fq.QuadPart) QueryPerformanceFrequency(&fq); QueryPerformanceCounter(&t);
+            float dt = lt.QuadPart ? (float)(t.QuadPart - lt.QuadPart) / fq.QuadPart : 1 / 60.f; lt = t; io.DeltaTime = dt > 0 && dt < .5f ? dt : 1 / 60.f;
+            float scale = s_h / 1080.f; if (scale < 1) scale = 1; ImGui::GetStyle().FontScaleMain = scale;
+            DrainInput(); ImGui_ImplDX9_NewFrame(); ImGui::NewFrame(); if (s_open) DrawPanel(); DrawHud(); ImGui::Render();
+            if (SUCCEEDED(d->BeginScene())) { ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData()); d->EndScene(); }
+            d->SetRenderState(D3DRS_SRGBWRITEENABLE, srgb); if (rt) { d->SetRenderTarget(0, rt); rt->Release(); } d->SetDepthStencilSurface(z); if (z) z->Release(); d->SetViewport(&vp);
+        } else s_qn = 0;
+        LeaveCriticalSection(&s_cs); bb->Release();
+    }
+    return o_Present(d, a, b, w, r);
+}
+static void LogMode(const char* what, const D3DPRESENT_PARAMETERS* p) {
+    Log("%s: %ux%u %s, refresh %u Hz, vsync %s", what, p->BackBufferWidth, p->BackBufferHeight, p->Windowed ? "windowed" : "fullscreen", p->FullScreen_RefreshRateInHz, p->PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE ? "off" : "on");
+}
+static HRESULT WINAPI Hook_Reset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* p) {
+    EnterCriticalSection(&s_cs); if (s_ui) ImGui_ImplDX9_InvalidateDeviceObjects(); HRESULT h = o_Reset(d, p); ResetSamplers(); LeaveCriticalSection(&s_cs);
+    if (SUCCEEDED(h)) LogMode("Display mode", p); else Log("Display mode change failed: %08lx", (unsigned long)h);
+    return h;
+}
+static HRESULT WINAPI Hook_CreateDevice(IDirect3D9* o, UINT ad, D3DDEVTYPE ty, HWND w, DWORD fl, D3DPRESENT_PARAMETERS* p, IDirect3DDevice9** out) {
+    fl &= ~D3DCREATE_PUREDEVICE;                   // a pure device cannot report its state, which the panel must restore
+    HRESULT h = o_CreateDevice(o, ad, ty, w, fl, p, out);
+    if (FAILED(h) || !out || !*out) { Log("CreateDevice failed: %08lx", (unsigned long)h); return h; }
+    LogMode("Display mode", p); D3DCAPS9 c; if (SUCCEEDED(o->GetDeviceCaps(ad, ty, &c)) && (c.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC)) s_maxAniso = c.MaxAnisotropy;
+    void** v = *(void***)*out; ResetSamplers();
+    if (v[16] != (void*)Hook_Reset)           { o_Reset = (Reset_t)v[16]; WritePtr(&v[16], (void*)Hook_Reset); }
+    if (v[17] != (void*)Hook_Present)         { o_Present = (Present_t)v[17]; WritePtr(&v[17], (void*)Hook_Present); }
+    if (v[65] != (void*)Hook_SetTexture)      { o_SetTexture = (SetTexture_t)v[65]; WritePtr(&v[65], (void*)Hook_SetTexture); }
+    if (v[69] != (void*)Hook_SetSamplerState) { o_SetSamplerState = (SetSamplerState_t)v[69]; WritePtr(&v[69], (void*)Hook_SetSamplerState); }
+#ifdef BENCH
+    o81 = (D81)v[81]; WritePtr(&v[81], (void*)H81); o82 = (D82)v[82]; WritePtr(&v[82], (void*)H82); o83 = (D83)v[83]; WritePtr(&v[83], (void*)H83);
+#endif
+    HWND win = p->hDeviceWindow ? p->hDeviceWindow : w;
+    if (win && win != s_hwnd) { s_hwnd = win; o_WndProc = (WNDPROC)SetWindowLongPtrA(win, GWLP_WNDPROC, (LONG_PTR)Hook_WndProc); }
+    return h;
+}
+IUnknown* WINAPI Hook_Direct3DCreate9(UINT sdk) {
+    static bool once = false; if (!once) { once = true; InitializeCriticalSection(&s_cs);
+        if (HMODULE m = LoadLibraryA("winmm.dll")) if (auto f = (UINT(WINAPI*)(UINT))GetProcAddress(m, "timeBeginPeriod")) f(1); }   // 1 ms sleeps, needed for even pacing above 60 fps
+    auto real = (IDirect3D9*(WINAPI*)(UINT))GetProcAddress(LoadLibraryA("d3d9.dll"), "Direct3DCreate9");
+    IDirect3D9* o = real ? real(sdk) : nullptr; if (!o) { Log("Direct3DCreate9 failed"); return nullptr; }
+    void** v = *(void***)o; if (v[16] != (void*)Hook_CreateDevice) { o_CreateDevice = (CreateDevice_t)v[16]; WritePtr(&v[16], (void*)Hook_CreateDevice); }
+    return o;
+}

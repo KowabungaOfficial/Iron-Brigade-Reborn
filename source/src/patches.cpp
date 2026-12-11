@@ -1,0 +1,336 @@
+#include "common.h"
+#include <string.h>
+
+#include "addr_sept.h"
+
+uintptr_t g_delta = 0; int g_build = 0;
+uintptr_t VA(uintptr_t a) {
+    if (g_build == 9) { int lo = 0, hi = (int)(sizeof kSept / sizeof kSept[0]) - 1; while (lo <= hi) { int m = (lo + hi) / 2; if (kSept[m][0] == a) return kSept[m][1] + g_delta; if (kSept[m][0] < a) lo = m + 1; else hi = m - 1; }
+        Log("internal: no address for %06x", (unsigned)a); }
+    return a + g_delta;
+}
+bool  g_exeOk = false, g_simPatched = false, g_gfxPatched = false;
+int   g_activeRate = 30;
+char  g_status[256] = "";
+volatile LONG g_requestSaveOptions = 0, g_optionsMenuOpen = 0;
+
+// Values the patched game code reads instead of its hard-coded 30 Hz constants.
+extern "C" {
+    float g_rate = 30.0f, g_period = 1.0f / 30.0f;
+    float g_flashStep = 1.0f / 30.0f;
+    float g_groundTicks = 8.0f, g_fovBlend = 1.0f / 6.0f;
+    float g_maxStep = 1.0f / 15.0f, g_maxVFov = 150.0f;
+    unsigned g_k = 1;
+    uintptr_t g_pWorldMgr, t_flash, t_frame;
+    void __cdecl ApplyFrameOverrides(uint8_t* engine, uint8_t* frame);
+    void __cdecl MainThreadPump();
+}
+
+// ---------------------------------------------------------------- helpers
+static bool Poke(uintptr_t a, const void* p, size_t n) {
+    DWORD old;
+    if (!VirtualProtect((void*)a, n, PAGE_EXECUTE_READWRITE, &old)) return false;
+    memcpy((void*)a, p, n);
+    VirtualProtect((void*)a, n, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), (void*)a, n);
+    return true;
+}
+bool PokePtr(uintptr_t at, void* v) { uint32_t x = (uint32_t)(uintptr_t)v; return Poke(at, &x, 4); }
+static uint8_t **s_pProfile, **s_pEngine;
+static uint8_t* RawProfile() { uint8_t* s = s_pProfile ? *s_pProfile : nullptr; return s ? *(uint8_t**)(s + 0x14) : nullptr; }
+uint8_t* Profile() { uint8_t* p = RawProfile(); return p ? p + (g_build == 9 ? 12 : 0) : nullptr; }
+uint8_t* Engine() { return s_pEngine ? *s_pEngine : nullptr; }
+uint32_t WorldTicks() {
+    uint8_t* m = g_pWorldMgr ? *(uint8_t**)g_pWorldMgr : nullptr;
+    if (!m) return 0;
+    uint8_t** list = *(uint8_t***)(m + 0x10);
+    uint32_t count = *(uint32_t*)(m + 8) >> 6;
+    if (!list || !count || !list[0]) return 0;
+    return *(uint32_t*)(list[0] + 0xa3c);
+}
+
+// ---------------------------------------------------------------- patch tables
+// F32: the 32-bit address operand at `at` points at the game's constant `was`; repoint it at `to`.
+struct F32 { uintptr_t at, was; float* to; };
+static const F32 kSimFloats[] = {
+    // seconds -> ticks (was "seconds * 30")
+#define R(a) { a, 0xbb1b90, &g_rate }
+    R(0x412c7f), R(0x4131f5), R(0x413a5f), R(0x4166e8), R(0x42c61f), R(0x451cf8), R(0x48ca5c), R(0x492437),
+    R(0x4a13e9), R(0x4aaa87), R(0x4ba1aa), R(0x4ce244), R(0x4ceb90), R(0x4cefbf), R(0x541d79), R(0x548f9c),
+    R(0x548fcc), R(0x548ffc), R(0x54902c), R(0x550f89), R(0x551299), R(0x5514b3), R(0x553c2e), R(0x553d02),
+    R(0x55cbe4), R(0x55cc81), R(0x564239), R(0x5642a2), R(0x564502), R(0x568aad), R(0x57434b), R(0x8bd680),
+    // the simulation clock itself
+    R(0x7c6cc5), R(0x7c8731),
+#undef R
+    { 0x7c6cb5, 0xd03378, &g_period }, { 0x7c8721, 0xd03378, &g_period },
+    // ticks -> seconds
+    { 0x48ca78, 0xbb0d70, &g_period }, { 0x548fb8, 0xbb0d70, &g_period }, { 0x548fe8, 0xbb0d70, &g_period },
+    { 0x549018, 0xbb0d70, &g_period }, { 0x549048, 0xbb0d70, &g_period },
+    // HUD / menu animation clock
+    { 0x869ba9, 0xbb0d70, &g_flashStep }, { 0x869bd2, 0xbb0d70, &g_flashStep },
+    { 0x869c3d, 0xbb0d70, &g_flashStep }, { 0x869e40, 0xbb0d70, &g_flashStep },
+    // "airborne for 8 ticks" and the 6-tick FOV blend
+    { 0x4eb9dd, 0xbb2030, &g_groundTicks }, { 0x487058, 0xbb398c, &g_fovBlend },
+};
+// Literal tick counts baked into instructions. at = address of the immediate.
+struct I32 { uintptr_t at; uint32_t was; };
+static const I32 kSimImm32[] = {
+    { 0x40feca, 450 }, { 0x40ff79, 300 }, { 0x516abb, 300 }, { 0x49245b, 6 },  { 0x4ec5c5, 30 }, { 0x5184e4, 15 },
+    { 0x518850, 30 },  { 0x565358, 15 },  { 0x5133e9, 15 },  { 0x5164a8, 15 }, { 0x5266df, 45 }, { 0x550eb2, 45 },
+    { 0x55127b, 45 },  { 0x55cb43, 150 }, { 0x560c1e, 10 },  { 0x487062, 6 },
+    // how many ticks one slow frame may catch up (kept at the same amount of real time)
+    { 0x7c6d40, 2 },   { 0x7c8781, 2 },   { 0x7c8776, 8 },
+};
+struct I8 { uintptr_t at; uint8_t was; };
+static const I8 kSimImm8[] = {
+    { 0x4aa33f, 3 }, { 0x77a9fb, 16 }, { 0x811817, 15 }, { 0x846a17, 5 }, { 0x846ac5, 15 },
+    { 0x84bdbc, 15 }, { 0x84c403, 15 }, { 0x84cf16, 15 },
+};
+// "chance per tick" dice of perching animals: random & 0x1fff < chance. A wider mask keeps the chance per second.
+static const I32 kSimDice[] = { { 0x54f351, 0x1fff }, { 0x54fac0, 0x1fff } };
+struct RAW { uintptr_t at; uint8_t n; uint8_t was[8]; };
+
+// ---------------------------------------------------------------- code stubs
+#define NAKED extern "C" __attribute__((naked)) void
+// Replaces "movss xmm1,[1/30]" before the in-game HUD is advanced: eax = tick now, esi = tick before.
+NAKED Stub_HudStep() { __asm__(
+    "push eax\n sub eax, esi\n cvtsi2ss xmm1, eax\n pop eax\n"
+    "mulss xmm1, dword ptr [_g_period]\n minss xmm1, dword ptr [_g_maxStep]\n maxss xmm1, dword ptr [_g_period]\n"
+    "movss dword ptr [_g_flashStep], xmm1\n ret\n"); }
+// Wraps the second per-update UI call (menus). Runs once per main-loop pass on the main thread.
+NAKED Stub_UiAdvance() { __asm__(
+    "cmp dword ptr [esp+8], 0\n jne 1f\n"
+    "movaps xmm0, xmm1\n maxss xmm0, dword ptr [_g_period]\n minss xmm0, dword ptr [_g_maxStep]\n"
+    "movss dword ptr [_g_flashStep], xmm0\n"
+    "1: sub esp, 8\n movss dword ptr [esp], xmm1\n pushad\n call _MainThreadPump\n popad\n"
+    "movss xmm1, dword ptr [esp]\n add esp, 8\n jmp dword ptr [_t_flash]\n"); }
+// Wraps the function that fills in a frame's render settings: stdcall(engine, dt, frame).
+NAKED Stub_FrameSettings() { __asm__(
+    "push dword ptr [esp+12]\n push dword ptr [esp+12]\n push dword ptr [esp+12]\n call dword ptr [_t_frame]\n"
+    "push dword ptr [esp+12]\n push dword ptr [esp+8]\n call _ApplyFrameOverrides\n add esp, 8\n ret 12\n"); }
+// "inc [ebx+0xE0]" -> only every k-th tick, so the 90-tick settle window stays 3 seconds.
+NAKED Stub_SlowCounter() { __asm__(
+    "push eax\n push edx\n mov eax, dword ptr [_g_pWorldMgr]\n mov eax, [eax]\n mov eax, [eax+0x10]\n mov eax, [eax]\n"
+    "mov eax, [eax+0xa3c]\n xor edx, edx\n div dword ptr [_g_k]\n test edx, edx\n jnz 1f\n inc dword ptr [ebx+0xe0]\n"
+    "1: pop edx\n pop eax\n ret\n"); }
+// "movss [ebp+8],xmm0" in the camera: same store, but never past 150 degrees vertical.
+NAKED Stub_ClampFov() { __asm__(
+    "minss xmm0, dword ptr [_g_maxVFov]\n movss dword ptr [ebp+8], xmm0\n ret\n"); }
+
+// "Is the weapon ready for its next shot?" The game compares seconds, but only once per tick, so at 30 Hz every
+// interval is rounded up to the next 1/30 s and weapons were balanced around that. Keep sustained fire on the same
+// rhythm; a trigger pull after a pause still fires on the very next update.
+extern "C" int __cdecl WeaponReady(uint8_t* w) {
+    float mult = *(float*)(w + 0xcc), interval = *(float*)(w + 0x220), last = *(float*)(w + 0x528);
+    if (!(mult > 0.0f) || interval == -1.0f) return 0;
+    double now = *(double*)(*(uint8_t**)(*(uint8_t**)(w + 8) + 8) + 0xa40);
+    const double tick30 = 1.0f / 30.0f; bool whole = g_activeRate % 30 == 0;
+    if (!whole) {                                                                   // 144, 165: measure on a virtual 30 Hz clock
+        now = floor(now / tick30 + 0.01) * tick30; last = (float)(floor(last / tick30 + 0.01) * tick30);
+    }
+    float due = interval / mult; due += *(float*)(w + 0x52c); due += last;
+#ifdef BENCH
+    { static uint8_t* W[8]; static float L[8]; static int C[8]; static double T0[8]; int i = 0; while (i < 7 && W[i] && W[i] != w) i++;
+      if (W[i] != w) { W[i] = w; L[i] = last; C[i] = 0; }
+      if (L[i] != last) { if (last - L[i] > .45f) { if (C[i]) Log("gun %d: %d shots in %.3f s (interval %.4f x%.2f, clip %d/%d)", i, C[i], L[i] - T0[i], interval, mult, *(int*)(w + 0x16c), *(int*)(w + 0x164)); C[i] = 0; T0[i] = last; } else C[i]++; L[i] = last; } }
+#endif
+    if (!((float)now >= due)) return 0;
+    if (whole && g_k > 1 && now < due + tick30) {                                   // 60, 90, 120, 240: every k-th update since the last shot
+        unsigned n = (unsigned)((now - last) * g_rate + 0.5);
+        if (n % g_k) return 0;
+    }
+    return 1;
+}
+NAKED Stub_WeaponReady() { __asm__(                  // ecx = weapon, answer in al, everything else preserved
+    "push ecx\n push edx\n sub esp, 128\n movups [esp], xmm0\n movups [esp+16], xmm1\n movups [esp+32], xmm2\n movups [esp+48], xmm3\n"
+    "movups [esp+64], xmm4\n movups [esp+80], xmm5\n movups [esp+96], xmm6\n movups [esp+112], xmm7\n"
+    "push ecx\n call _WeaponReady\n add esp, 4\n"
+    "movups xmm0, [esp]\n movups xmm1, [esp+16]\n movups xmm2, [esp+32]\n movups xmm3, [esp+48]\n"
+    "movups xmm4, [esp+64]\n movups xmm5, [esp+80]\n movups xmm6, [esp+96]\n movups xmm7, [esp+112]\n"
+    "add esp, 128\n pop edx\n pop ecx\n ret\n"); }
+
+// ---------------------------------------------------------------- FOV
+float HorizontalToVertical(float h, float a) { return (float)(2.0 * atan(tan(h * M_PI / 360.0) / a) * 180.0 / M_PI); }
+float VerticalToHorizontal(float v, float a) { return (float)(2.0 * atan(tan(v * M_PI / 360.0) * a) * 180.0 / M_PI); }
+static float Aspect() {
+    static uint8_t** pd = (uint8_t**)VA(0xd470d4); uint8_t* dev = *pd;
+    uint8_t* bb = dev ? *(uint8_t**)(dev + 0xdc) : nullptr;
+    if (!bb) return 16.0f / 9.0f;
+    float w = *(uint16_t*)(bb + 0x20), h = *(uint16_t*)(bb + 0x22);
+    return (w > 0 && h > 0) ? w / h : 16.0f / 9.0f;
+}
+extern "C" float __cdecl Fov_FromMenu(float h) { return HorizontalToVertical(h < 30 ? 30 : h > 150 ? 150 : h, Aspect()); }
+extern "C" float __cdecl Fov_ToMenu(float v)   { return VerticalToHorizontal(v < 10 ? 10 : v > 150 ? 150 : v, Aspect()); }
+
+// ---------------------------------------------------------------- native "Options" screen open/closed
+static int (__cdecl* o_ShowOptions)(void*);
+static int (__cdecl* o_ToBoolean)(void*, int);
+static int __cdecl Hook_ShowOptions(void* L) {
+    InterlockedExchange(&g_optionsMenuOpen, o_ToBoolean(L, 1) ? 1 : 0);
+    return o_ShowOptions(L);
+}
+
+#ifdef BENCH
+// Test builds only: commands from Z:\\tmp\\ibcmd.txt, so settings can be swept without clicking through menus.
+//   v ID VALUE    the same call the menu makes (profile.SetFOV(VALUE, ID))
+//   e OFF VALUE   float in the engine block (hex offset)   ei OFF VALUE  int     eb OFF VALUE  byte
+//   f OFF VALUE   float in every frame block from now on (after the mod's own changes), fx OFF clears it
+//   dump OFF N    log N floats of the last frame block from hex OFF      edump OFF N   same for the engine block
+//   stats N       average draw calls and primitives over N frames
+static uint8_t* b_frame; static int b_fo[16]; static float b_fv[16]; static int b_fn = 0;
+void BenchSetValue(int id, float v);
+void BenchStats(int n);
+static void BenchFrame(uint8_t* f) { b_frame = f; for (int i = 0; i < b_fn; i++) *(float*)(f + b_fo[i]) = b_fv[i]; }
+static void BenchPump() {
+    static DWORD last = 0; DWORD t = GetTickCount(); if (t - last < 200) return; last = t;
+    FILE* fp = fopen("Z:\\tmp\\ibcmd.txt", "rb"); if (!fp) return; char buf[4096]; size_t n = fread(buf, 1, sizeof buf - 1, fp); fclose(fp); buf[n] = 0; DeleteFileA("Z:\\tmp\\ibcmd.txt");
+    uint8_t* e = Engine();
+    for (char* line = strtok(buf, "\r\n"); line; line = strtok(nullptr, "\r\n")) {
+        char op[16]; unsigned off = 0; float v = 0; int k = sscanf(line, "%15s %x %f", op, &off, &v); if (k < 1) continue;
+        if (!strcmp(op, "v")) { int id = 0; sscanf(line, "%*s %d %f", &id, &v); BenchSetValue(id, v); Log("cmd v %d %g", id, v); }
+        else if (!strcmp(op, "e") && e) { *(float*)(e + off) = v; Log("cmd engine+%x = %g", off, v); }
+        else if (!strcmp(op, "ei") && e) { *(int*)(e + off) = (int)v; Log("cmd engine+%x = %d", off, (int)v); }
+        else if (!strcmp(op, "eb") && e) { e[off] = (uint8_t)v; Log("cmd engine+%x = %d", off, (int)v); }
+        else if (!strcmp(op, "f") && b_fn < 16) { int i = 0; while (i < b_fn && b_fo[i] != (int)off) i++; b_fo[i] = off; b_fv[i] = v; if (i == b_fn) b_fn++; Log("cmd frame+%x = %g", off, v); }
+        else if (!strcmp(op, "fx")) { b_fn = 0; Log("cmd frame overrides cleared"); }
+        else if ((!strcmp(op, "dump") && b_frame) || (!strcmp(op, "edump") && e)) { uint8_t* b = op[0] == 'd' ? b_frame : e; int c = (int)v; if (c < 1) c = 1; if (c > 64) c = 64;
+            char s[1200]; int o = snprintf(s, sizeof s, "%s %x:", op, off); for (int i = 0; i < c && o < (int)sizeof s - 20; i++) o += snprintf(s + o, sizeof s - o, " %g", *(float*)(b + off + 4 * i)); Log("%s", s); }
+        else if (!strcmp(op, "n")) { uint8_t* pr = Profile(); if (pr) { pr[off] = (uint8_t)v; InterlockedExchange(&g_requestSaveOptions, 1); Log("cmd profile+%x = %d", off, (int)v); } }
+        else if (!strcmp(op, "texdump")) { extern char b_dumpReq[1024]; extern volatile LONG b_dumpPending; strncpy(b_dumpReq, line + 8, 1023); InterlockedExchange(&b_dumpPending, 1); }
+        else if (!strcmp(op, "tex")) { extern volatile LONG b_texLog; int c = 0; sscanf(line, "%*s %d", &c); b_texLog = c; }
+        else if (!strcmp(op, "stats")) { int c = 30; sscanf(line, "%*s %d", &c); BenchStats(c); }
+    }
+}
+#endif
+// ---------------------------------------------------------------- per-frame effect switches
+static float* s_pCascadeEnd; static float s_cascadeEnd = 0;
+static inline float Min3(float a, float b, float c) { float m = a < b ? a : b; return m < c ? m : c; }
+#define FL(o) (*(float*)(f + (o)))
+extern "C" void __cdecl ApplyFrameOverrides(uint8_t*, uint8_t* f) {
+    uint8_t* fl = f + 0x41c;                       // per-frame feature flags
+#ifdef BENCH
+    BenchFrame(f);
+    if (GetAsyncKeyState(VK_F9) & 1) Log("frame: dof %d edge %d grade %d fog %d grain %g vignTex %x vign %g bloom %g draw %g lod %g shadow %g %g %g grass %g %g %g", fl[0x7b], fl[0x7c], fl[0x7f], fl[0x0d], FL(0x3d8), *(uint32_t*)(f + 0x3c8), FL(0x3bc), FL(0x358), FL(0x134), FL(0x138), FL(0x13c), FL(0x150), FL(0x3e4), FL(0x140), FL(0x154), FL(0x3e8));
+#endif
+    if (!cfg.dof)        fl[0x7b] = 0;
+    if (!cfg.colorGrade) fl[0x7f] = 0;
+    if (!cfg.fog)        fl[0x0d] = 0;
+    if (!cfg.grain)      FL(0x3d8) = 0.0f;
+    if (!cfg.vignette) { *(uint32_t*)(f + 0x3c8) = 0x2e; FL(0x3bc) = FL(0x3c0) = FL(0x3c4) = 1.0f; }
+    if (cfg.bloomStrength != 1.0f) FL(0x358) *= cfg.bloomStrength;
+    // The game's own quality scales (detailCullingScale, shaderLODScale, meshLODBias, ambmeshDensityScale in
+    // Data/Config/BuddhaDefault.cfg). The game combines its settings file, the level and the current scene for each one;
+    // ours multiplies the result, so a level or cutscene that lowers one still does, just from a higher starting point.
+    if (cfg.drawDistance != 1.0f) FL(0x134) *= cfg.drawDistance;   // an object stays while (its size on screen x this) is big enough
+    if (cfg.lodDistance != 1.0f) {
+        FL(0x138) *= cfg.lodDistance;                                // full materials: same rule
+        float m = Min3(FL(0x144), FL(0x158), FL(0x3ec)) * cfg.lodDistance;   // model detail: distance is divided by the smallest
+        FL(0x144) = FL(0x158) = FL(0x3ec) = m;
+    }
+    if (cfg.grass != 1.0f) {                                         // grass uses the smallest of three
+        float g = Min3(FL(0x140), FL(0x154), FL(0x3e8)) * cfg.grass;
+        FL(0x140) = FL(0x154) = FL(0x3e8) = g;
+    }
+    // Sun shadows come in two cascades: near (to 60.8 units) and far (to 228). Only the far end moves, so shadows reach
+    // further while the cascade around the player keeps its full sharpness.
+    if (s_cascadeEnd) { float end = s_cascadeEnd * cfg.shadowDistance; if (*s_pCascadeEnd != end) *s_pCascadeEnd = end; }
+}
+extern "C" void __cdecl MainThreadPump() {
+    PadPump();
+#ifdef BENCH
+    BenchPump();
+#endif
+    if (g_requestSaveOptions && InterlockedExchange(&g_requestSaveOptions, 0)) {
+        uint8_t *p = RawProfile(), *q = p;
+        uintptr_t fn = VA(0x6fe280);               // the game's own "apply and save options" (May: eax = profile, September: esi)
+        if (p) __asm__ volatile("call %2" : "+a"(p), "+S"(q) : "b"(fn) : "ecx", "edx", "cc", "memory", "st", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7");
+    }
+}
+
+// ---------------------------------------------------------------- verify, then write
+static char g_why[160];
+static bool Bad(const char* what, uintptr_t a) { snprintf(g_why, sizeof g_why, "%s at %06x does not match", what, (unsigned)a); Log("  %s", g_why); return false; }
+static bool Same(const RAW& r) { return memcmp((void*)VA(r.at), r.was, r.n) == 0 ? true : Bad("code", r.at); }
+static bool SameCall(uintptr_t at, uintptr_t target) {
+    uint8_t* p = (uint8_t*)VA(at);
+    return (p[0] == 0xe8 && (uintptr_t)(p + 5) + *(int32_t*)(p + 1) == VA(target)) ? true : Bad("call", at);
+}
+static void PutCall(uintptr_t at, void* to, int len) {
+    uint8_t b[16]; memset(b, 0x90, sizeof b); b[0] = 0xe8; *(int32_t*)(b + 1) = (int32_t)((uintptr_t)to - (VA(at) + 5));
+    Poke(VA(at), b, len);
+}
+static void PutJmp(uintptr_t at, void* to) {
+    uint8_t b[5] = { 0xe9 }; *(int32_t*)(b + 1) = (int32_t)((uintptr_t)to - (VA(at) + 5)); Poke(VA(at), b, 5);
+}
+static const RAW kSlow   = { 0x77cd16, 6, { 0xff,0x83,0xe0,0,0,0 } };
+static const RAW kStag   = { 0x513fb2, 3, { 0xf6,0xc2,0x01 } };
+static const RAW kEarly  = { 0x6ec899, 2, { 0x74,0x16 } };
+static const RAW kReady  = { 0x4abce0, 8, { 0xf3,0x0f,0x10,0x89,0xcc,0,0,0 } };
+static const RAW kDirect = { 0x62532c, 6, { 0x0f,0x85,0xcf,0,0,0 } };     // jne +0xcf
+static const RAW kFovSt  = { 0x486f5e, 5, { 0xf3,0x0f,0x11,0x45,0x08 } };
+
+static bool PatchSim(int rate) {
+    const float k = rate / 30.0f;
+    bool ok = true;
+    for (auto& p : kSimFloats) if (MEM<uint32_t>(p.at) != VA(p.was)) ok = Bad("constant", p.at);
+    for (auto& p : kSimImm32)  if (MEM<uint32_t>(p.at) != p.was)     ok = Bad("timer", p.at);
+    for (auto& p : kSimImm8)   if (MEM<uint8_t>(p.at) != p.was)      ok = Bad("timer", p.at);
+    for (auto& p : kSimDice)   if (MEM<uint32_t>(p.at) != p.was)     ok = Bad("dice", p.at);
+    if (!Same(kSlow) || !Same(kStag) || !Same(kEarly) || !Same(kReady)) ok = false;
+    if (MEM<uint32_t>(0x6dc11f) != 0x0d100ff3 || MEM<uint32_t>(0x6dc123) != VA(0xbb0d70)) ok = Bad("code", 0x6dc11f);
+    if (!ok) return false;                         // all or nothing: never run half-converted
+
+    g_rate = (float)rate; g_period = 1.0f / rate; g_flashStep = g_period;
+    g_groundTicks = 8.0f * k; g_k = (unsigned)(k + 0.5f); if (!g_k) g_k = 1;
+    for (auto& p : kSimFloats) { uint32_t v = (uint32_t)(uintptr_t)p.to; Poke(VA(p.at), &v, 4); }
+    for (auto& p : kSimImm32)  { uint32_t v = (uint32_t)(p.was * k + 0.5f); Poke(VA(p.at), &v, 4); if (p.at == 0x487062) g_fovBlend = 1.0f / v; }
+    for (auto& p : kSimImm8)   { int v = (int)(p.was * k + 0.5f); uint8_t b = (uint8_t)(v > 127 ? 127 : v); Poke(VA(p.at), &b, 1); }
+    unsigned wide = 0x2000; for (float r = k; r >= 1.5f; r /= 2) wide <<= 1;
+    for (auto& p : kSimDice)   { uint32_t v = wide - 1; Poke(VA(p.at), &v, 4); }
+    unsigned every = 1; while (every < 2 * k) every <<= 1;          // AI line-of-sight stagger: every 2 ticks at 30 Hz
+    uint8_t mask = (uint8_t)(every - 1); Poke(VA(0x513fb4), &mask, 1);
+    uint8_t jmp = 0xeb; Poke(VA(0x6ec899), &jmp, 1);                // always finish the catch-up ticks before drawing
+    PutJmp(0x4abce0, (void*)Stub_WeaponReady);
+    PutCall(0x77cd16, (void*)Stub_SlowCounter, 6);
+    PutCall(0x6dc11f, (void*)Stub_HudStep, 8);
+    return true;
+}
+
+bool ApplyPatches(HMODULE exe) {
+    auto* dos = (IMAGE_DOS_HEADER*)exe; auto* nt = (IMAGE_NT_HEADERS*)((uint8_t*)exe + dos->e_lfanew);
+    g_delta = (uintptr_t)exe - 0x400000;
+    Log("IronBrigade.exe at %p, build stamp %lu", (void*)exe, (unsigned long)nt->FileHeader.TimeDateStamp);
+    g_build = nt->FileHeader.TimeDateStamp == 1443173528 ? 9 : nt->FileHeader.TimeDateStamp == 1432243345 ? 5 : 0;
+    if (!g_build) {
+        snprintf(g_status, sizeof g_status, "This is a different build of the game, so nothing was changed.");
+        Log("%s", g_status); return false;
+    }
+    g_exeOk = true;
+    s_pProfile = (uint8_t**)VA(0xd470e8); s_pEngine = (uint8_t**)VA(0xd47094); g_pWorldMgr = VA(0xd47110); t_flash = VA(0x869b20); t_frame = VA(0x61da50);
+
+    // effects, FOV and menu hooks
+    if (SameCall(0x61bf33, 0x61da50) && SameCall(0x6dc13d, 0x869b20) && Same(kFovSt) && Same(kDirect) &&
+        MEM<uint32_t>(0xb3d066) == VA(0x44e2e0) && MEM<uint8_t>(0x6ff290) == 0x51 && MEM<uint8_t>(0x6ff340) == 0x51) {
+        PutCall(0x61bf33, (void*)Stub_FrameSettings, 5);
+        PutCall(0x6dc13d, (void*)Stub_UiAdvance, 5);
+        PutCall(0x486f5e, (void*)Stub_ClampFov, 5);
+        // With depth of field and FXAA both off the game draws straight to the screen and skips its brightness and
+        // vignette step, so the picture turns dark. Always take the normal route instead.
+        const uint8_t always[6] = { 0xe9,0xd0,0,0,0,0x90 }; Poke(VA(0x62532c), always, 6);
+        PutJmp(0x6ff290, (void*)Fov_FromMenu);
+        PutJmp(0x6ff340, (void*)Fov_ToMenu);
+        o_ShowOptions = (decltype(o_ShowOptions))VA(0x44e2e0); o_ToBoolean = (decltype(o_ToBoolean))VA(0x8e20a0);
+        uint32_t h = (uint32_t)(uintptr_t)Hook_ShowOptions; Poke(VA(0xb3d066), &h, 4);
+        s_pCascadeEnd = (float*)VA(0xd040a4); if (*s_pCascadeEnd == 228.0f) s_cascadeEnd = 228.0f; else Log("Shadow distance unavailable");
+        g_gfxPatched = true; Log("Effects, FOV and menu hooks installed");
+    } else snprintf(g_status, sizeof g_status, "Effect controls unavailable: %s", g_why);
+
+    // frame rate
+#ifdef BENCH
+    if (cfg.frameRate == 30) PutJmp(0x4abce0, (void*)Stub_WeaponReady);
+#endif
+    if (cfg.frameRate == 30) Log("Frame rate left at the original 30");
+    else if (g_gfxPatched && PatchSim(cfg.frameRate)) { g_simPatched = true; g_activeRate = cfg.frameRate; Log("Simulation and rendering set to %d Hz", g_activeRate); }
+    else if (!g_status[0]) snprintf(g_status, sizeof g_status, "Frame rate left at 30: %s", g_why);
+    return g_gfxPatched;
+}

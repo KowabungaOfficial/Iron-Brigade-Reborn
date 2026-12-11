@@ -1,0 +1,4 @@
+source/deps/
+source/out/
+*.log
+*.ini

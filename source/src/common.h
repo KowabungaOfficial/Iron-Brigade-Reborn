@@ -1,0 +1,84 @@
+// Iron Brigade Reborn  -  drop-in dinput8.dll
+// Addresses in the code are for the 21 May 2015 build (link stamp 1432243345); VA() translates them for the
+// 25 September 2015 build (1443173528) with the table in addr_sept.h.
+#pragma once
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <math.h>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+struct Settings {
+    int   frameRate = 120;      // simulation + render rate; applied at startup only
+    int   dof = 0, vignette = 0, grain = 0;      // lens effects (off by default)
+    int   colorGrade = 1, fog = 1;
+    float bloomStrength = 1.0f;
+    float shadowDistance = 1.0f, drawDistance = 1.0f, lodDistance = 1.0f, grass = 1.0f;
+    int   anisotropy = 16;
+    int   showFps = 0;
+    int   morePads = 1;         // read every controller through SDL (otherwise only the game's own XInput)
+    int   buttonIcons = 0;      // 0 follow the pad in use, 1 Xbox, 2 PlayStation
+    int   menuKey = VK_F10;
+};
+extern Settings cfg;
+extern int   g_activeRate;       // rate actually patched in this run (30 = untouched)
+extern bool  g_exeOk, g_simPatched, g_gfxPatched;
+extern char  g_status[256];
+extern uintptr_t g_delta;        // ASLR slide
+uintptr_t VA(uintptr_t a);
+extern int g_build;             // 0 unknown, 5 May 2015, 9 September 2015
+template<class T> static inline T& MEM(uintptr_t a) { return *(T*)VA(a); }
+
+void Log(const char* fmt, ...);
+void LoadSettings();
+void SaveSettings();
+
+// patches.cpp
+bool ApplyPatches(HMODULE exe);
+uint8_t* Profile();              // player options block (shifted so field offsets match the May build), or null
+uint8_t* Engine();               // renderer settings block, or null
+uint32_t WorldTicks();
+extern volatile LONG g_requestSaveOptions;
+extern volatile LONG g_optionsMenuOpen;
+
+bool PokePtr(uintptr_t at, void* value);
+
+// main.cpp
+bool HookImport(HMODULE exe, const char* dll, const char* fn, void* to, void** was = nullptr);
+bool HookOrdinal(HMODULE exe, const char* dll, int ord, void* to, void** was);
+
+// menu.cpp, pad.cpp
+void InstallMenu(HMODULE exe);
+void InstallPads(HMODULE exe);
+void PadPump();
+enum { kPadXbox = 0, kPadPlayStation = 1, kPadNintendo = 2, kPadOther = 3 };
+struct PadInfo { int slot, kind; bool mapped; char name[80]; };
+int  PadList(PadInfo* out, int max);       // connected controllers
+bool PadsBySdl();                          // SDL is reading the controllers
+bool PadsHideDirectInput();                // the game's own DirectInput pads must be hidden (SDL reads them)
+extern volatile LONG g_padKind;            // kind of the pad used last
+void InstallIcons(HMODULE exe);            // icons.cpp
+void* IconSwap(void* texture);
+void IconRefresh(void* device);
+bool UsePsIcons();
+int  IconCount();
+void* GameTexture(const char* name);
+size_t InflateZ(const uint8_t* src, size_t n, uint8_t* dst, size_t cap);   // menu.cpp
+const char* ModDir();                      // main.cpp
+void ApplyPreset(int n);         // 1 clean, 2 original, 3 highest, 4 defaults
+extern bool g_menuReady, g_nativeMenu;
+
+// overlay.cpp
+struct IUnknown;
+IUnknown* WINAPI Hook_Direct3DCreate9(UINT sdk);
+bool OverlayOpen();
+bool WritePtr(void** slot, void* value);
+extern float g_fps, g_tps;
+
+// FOV maths, shared with the tests
+float HorizontalToVertical(float h, float aspect);
+float VerticalToHorizontal(float v, float aspect);

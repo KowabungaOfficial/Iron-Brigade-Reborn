@@ -1,0 +1,148 @@
+// Native option pages. The game's own Options.gfx is read from the player's disk, the extra pages from menu/menu.py are
+// spliced in, and the result is handed to the game from the temp folder. The file in the game folder is never written.
+#include "common.h"
+#include <string.h>
+#include <stdlib.h>
+#include "menu_data.h"
+
+// ------------------------------------------------------------ values: profile.GetFOV(id) / profile.SetFOV(value, id)
+static int   (__cdecl *l_gettop)(void*);
+static float (__cdecl *l_tonumber)(void*, int);
+static void  (__cdecl *l_pushnumber)(void*, float);
+static int   (__cdecl *o_SetFov)(void*);
+static int   (__cdecl *o_GetFov)(void*);
+static const int kRates[] = { 30, 60, 90, 120, 144, 165, 240 }, kAniso[] = { 0, 2, 4, 8, 16 };
+template<int N> static int IndexOf(const int (&a)[N], int v) { int b = 0; for (int i = 0; i < N; i++) if (a[i] <= v) b = i; return b; }
+
+void ApplyPreset(int n) {
+    Settings d;
+    if (n == 1) { cfg.dof = cfg.vignette = cfg.grain = 0; return; }
+    if (n == 3) { cfg.drawDistance = 2; cfg.lodDistance = 2; cfg.shadowDistance = 2; cfg.grass = 1; cfg.anisotropy = 16; return; }
+    d.frameRate = cfg.frameRate; d.menuKey = cfg.menuKey; d.showFps = cfg.showFps; d.morePads = cfg.morePads; d.buttonIcons = cfg.buttonIcons;
+    if (n == 2) { d.dof = d.vignette = d.grain = 1; d.anisotropy = 0; }
+    cfg = d;
+}
+static float GetValue(int id) {
+    switch (id) {
+    case 1: return (float)IndexOf(kRates, cfg.frameRate);
+    case 2: return (float)cfg.showFps;   case 3: return (float)cfg.dof;        case 4: return (float)cfg.vignette;
+    case 5: return (float)cfg.grain;     case 6: return (float)cfg.colorGrade; case 7: return (float)cfg.fog;
+    case 9: return (float)IndexOf(kAniso, cfg.anisotropy);
+    case 10: return cfg.bloomStrength * 100; case 11: return cfg.shadowDistance * 100; case 12: return cfg.drawDistance * 100;
+    case 13: return cfg.lodDistance * 100;   case 14: return cfg.grass * 100;          case 15: return (float)cfg.morePads;
+    case 16: return (float)cfg.buttonIcons;
+    case 30: return cfg.frameRate != g_activeRate ? 1.0f : 0.0f;
+    } return 0;
+}
+static float Clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+static void SetValue(int id, float v) {
+    int b = v > 0.5f, i = (int)(v + 0.5f);
+    switch (id) {
+    case 1: if (i >= 0 && i < 7) cfg.frameRate = kRates[i]; break;
+    case 2: cfg.showFps = b; break;    case 3: cfg.dof = b; break;        case 4: cfg.vignette = b; break;
+    case 5: cfg.grain = b; break;      case 6: cfg.colorGrade = b; break; case 7: cfg.fog = b; break;
+    case 9: if (i >= 0 && i < 5) cfg.anisotropy = kAniso[i]; break;
+    case 10: cfg.bloomStrength = Clamp(v / 100, 0, 2); break;  case 11: cfg.shadowDistance = Clamp(v / 100, .5f, 3); break;
+    case 12: cfg.drawDistance = Clamp(v / 100, .5f, 4); break; case 13: cfg.lodDistance = Clamp(v / 100, .5f, 4); break;
+    case 14: cfg.grass = Clamp(v / 100, 0, 1); break;          case 15: cfg.morePads = b; break;
+    case 16: if (i >= 0 && i <= 2) cfg.buttonIcons = i; break;
+    case 40: ApplyPreset(i); SaveSettings(); break;
+    case 41: SaveSettings(); break;
+    }
+}
+#ifdef BENCH
+void BenchSetValue(int id, float v) { SetValue(id, v); }
+#endif
+static int __cdecl Hook_SetFov(void* L) { if (l_gettop(L) != 2) return o_SetFov(L); SetValue((int)l_tonumber(L, 2), l_tonumber(L, 1)); return 0; }
+static int __cdecl Hook_GetFov(void* L) { if (l_gettop(L) != 1) return o_GetFov(L); l_pushnumber(L, GetValue((int)l_tonumber(L, 1))); return 1; }
+
+// ------------------------------------------------------------ zlib inflate (RFC 1951)
+struct Inf { const uint8_t* s; size_t n, p; uint32_t bits; int cnt; uint8_t* d; size_t cap, o; bool bad; };
+static int Bits(Inf& z, int n) { while (z.cnt < n) { if (z.p >= z.n) { z.bad = true; return 0; } z.bits |= (uint32_t)z.s[z.p++] << z.cnt; z.cnt += 8; } int v = z.bits & ((1u << n) - 1); z.bits >>= n; z.cnt -= n; return v; }
+struct Huff { short count[16], sym[288]; };
+static void Build(Huff& h, const uint8_t* len, int n) { short of[16]; memset(h.count, 0, sizeof h.count); for (int i = 0; i < n; i++) h.count[len[i]]++; h.count[0] = 0; of[1] = 0; for (int i = 1; i < 15; i++) of[i + 1] = of[i] + h.count[i]; for (int i = 0; i < n; i++) if (len[i]) h.sym[of[len[i]]++] = (short)i; }
+static int Sym(Inf& z, const Huff& h) { int code = 0, first = 0, idx = 0; for (int l = 1; l <= 15 && !z.bad; l++) { code |= Bits(z, 1); int c = h.count[l]; if (code - c < first) return h.sym[idx + (code - first)]; idx += c; first += c; first <<= 1; code <<= 1; } z.bad = true; return 256; }
+static size_t Inflate(const uint8_t* s, size_t n, uint8_t* d, size_t cap) {      // returns the unpacked size, 0 on error
+    static const short lb[] = { 3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258 }, le[] = { 0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0 };
+    static const short db[] = { 1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577 }, de[] = { 0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13 };
+    Inf z = { s, n, 2, 0, 0, d, cap, 0, false }; int last;
+    do { last = Bits(z, 1); int t = Bits(z, 2);
+        if (t == 0) { z.bits = 0; z.cnt = 0; if (z.p + 4 > n) return 0; size_t l = z.s[z.p] | z.s[z.p + 1] << 8; z.p += 4; if (z.p + l > n || z.o + l > cap) return 0; memcpy(d + z.o, s + z.p, l); z.o += l; z.p += l; continue; }
+        if (t == 3) return 0;
+        uint8_t L[320]; Huff hl, hd;
+        if (t == 1) { int i = 0; for (; i < 144; i++) L[i] = 8; for (; i < 256; i++) L[i] = 9; for (; i < 280; i++) L[i] = 7; for (; i < 288; i++) L[i] = 8; Build(hl, L, 288); for (i = 0; i < 30; i++) L[i] = 5; Build(hd, L, 30); }
+        else { static const uint8_t ord[] = { 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15 }; int nl = Bits(z, 5) + 257, nd = Bits(z, 5) + 1, nc = Bits(z, 4) + 4, i = 0; if (nl > 286 || nd > 30) return 0;
+            memset(L, 0, sizeof L); for (; i < nc; i++) L[ord[i]] = (uint8_t)Bits(z, 3); Build(hl, L, 19); uint8_t T[320]; memset(T, 0, sizeof T);
+            for (i = 0; i < nl + nd && !z.bad;) { int y = Sym(z, hl); if (y < 16) T[i++] = (uint8_t)y; else { int v = 0, r; if (y == 16) { if (!i) return 0; v = T[i - 1]; r = 3 + Bits(z, 2); } else if (y == 17) r = 3 + Bits(z, 3); else r = 11 + Bits(z, 7); if (i + r > nl + nd) return 0; while (r--) T[i++] = (uint8_t)v; } }
+            Build(hl, T, nl); Build(hd, T + nl, nd); }
+        for (;;) { int y = Sym(z, hl); if (z.bad) return 0; if (y == 256) break;
+            if (y < 256) { if (z.o >= cap) return 0; d[z.o++] = (uint8_t)y; continue; }
+            y -= 257; if (y >= 29) return 0; int l = lb[y] + Bits(z, le[y]); int q = Sym(z, hd); if (q >= 30) return 0; size_t D = db[q] + Bits(z, de[q]); if (D > z.o || z.o + l > cap) return 0; while (l--) { d[z.o] = d[z.o - D]; z.o++; } }
+    } while (!last && !z.bad);
+    return z.bad ? 0 : z.o;
+}
+
+size_t InflateZ(const uint8_t* s, size_t n, uint8_t* d, size_t cap) { return Inflate(s, n, d, cap); }
+
+// ------------------------------------------------------------ splice
+static uint16_t U16(const uint8_t* p) { return (uint16_t)(p[0] | p[1] << 8); }
+static uint32_t U32(const uint8_t* p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint32_t Fnv(const uint8_t* p, size_t n) { uint32_t h = 2166136261u; while (n--) h = (h ^ *p++) * 16777619u; return h; }
+struct Out { uint8_t* b; size_t n; void put(const void* p, size_t k) { memcpy(b + n, p, k); n += k; } void u32(uint32_t v) { put(&v, 4); } void u16(uint16_t v) { put(&v, 2); } };
+struct Tag { size_t at, data, len; int code; };
+static bool Next(const uint8_t* b, size_t end, size_t p, Tag& t) { if (p + 2 > end) return false; uint16_t h = U16(b + p); t.at = p; t.code = h >> 6; t.len = h & 63; t.data = p + 2; if (t.len == 63) { if (p + 6 > end) return false; t.len = U32(b + p + 2); t.data = p + 6; } return t.data + t.len <= end; }
+static bool Into(Out& o, const uint8_t* b, const Tag& t, const uint8_t* add, size_t n) {      // put `add` before the sprite's first ShowFrame
+    Tag k; for (size_t p = t.data + 4; Next(b, t.data + t.len, p, k); p = k.data + k.len) if (k.code == 1) {
+        o.u16(39 << 6 | 63); o.u32((uint32_t)(t.len + n)); o.put(b + t.data, k.at - t.data); o.put(add, n); o.put(b + k.at, t.data + t.len - k.at); return true; }
+    return false;
+}
+static char s_gfx[MAX_PATH];
+static bool BuildMenu(const char* src) {
+    char path[MAX_PATH * 2]; GetModuleFileNameA(nullptr, path, MAX_PATH); if (char* c = strrchr(path, '\\')) strcpy(c + 1, src);      // next to the game, whatever the current folder is
+    FILE* f = fopen(path, "rb"); if (!f) { Log("Options.gfx not found: use F10 instead"); return false; }
+    fseek(f, 0, SEEK_END); size_t n = ftell(f); fseek(f, 0, SEEK_SET); uint8_t* in = (uint8_t*)malloc(n + 1); n = fread(in, 1, n, f); fclose(f);
+    size_t full = n > 8 ? U32(in + 4) : 0; if (full < 64 || full > (16u << 20)) { free(in); return false; }
+    size_t cap = full + 65536, body = 0; uint8_t* b = (uint8_t*)malloc(cap); bool ok = false;   // the stored size can be a little short
+    if (!memcmp(in, "CFX", 3)) ok = (body = Inflate(in + 8, n - 8, b, cap)) > 64; else if (!memcmp(in, "GFX", 3) && n - 8 <= cap) { memcpy(b, in + 8, body = n - 8); ok = true; }
+    uint8_t ver = in[3]; free(in); uint32_t sum = ok ? Fnv(b, body) : 0;
+    if (!ok || sum != MENU_SUM) { Log("Options screen is a version I do not know (%08x): use F10 instead", (unsigned)sum); free(b); return false; }
+    Out o = { (uint8_t*)malloc(body + 32768), 0 }; size_t hdr = (5 + 4 * (b[0] >> 3) + 7) / 8 + 4; int done = 0;
+    o.put("GFX", 3); o.put(&ver, 1); o.u32(0); o.put(b, hdr); Tag t;
+    for (size_t p = hdr; p < body && Next(b, body, p, t); p = t.data + t.len) {
+        int id = t.len >= 2 ? U16(b + t.data) : -1;
+        if (t.code == 39 && id == 88) done += Into(o, b, t, kMenuButton, sizeof kMenuButton);
+        else if (t.code == 39 && id == 134) { o.put(kMenuPages, sizeof kMenuPages); done += Into(o, b, t, kMenuPlaces, sizeof kMenuPlaces); }
+        else o.put(b + t.at, t.data + t.len - t.at);
+        if (t.code == 59 && id == 162) { o.put(kMenuScript, sizeof kMenuScript); done++; }
+    }
+    *(uint32_t*)(o.b + 4) = (uint32_t)o.n; ok = false;
+    if (done == 3) { char tmp[MAX_PATH]; GetTempPathA(sizeof tmp, tmp); snprintf(s_gfx, sizeof s_gfx, "%sIronBrigadeReborn_Options.gfx", tmp); if (FILE* w = fopen(s_gfx, "wb")) { ok = fwrite(o.b, 1, o.n, w) == o.n; ok = fclose(w) == 0 && ok; } }
+    free(o.b); free(b); Log(ok ? "Native option pages added" : "Native option pages could not be added: use F10 instead"); g_nativeMenu = ok; return ok;
+}
+bool g_nativeMenu = false;
+static bool IsOptions(const char* p) { size_t n = p ? strlen(p) : 0; const char* want = "options\\opt\\options.gfx"; size_t k = strlen(want); if (n < k) return false; p += n - k; for (; *want; want++, p++) { char c = *p == '/' ? '\\' : (char)(*p | ((*p >= 'A' && *p <= 'Z') ? 32 : 0)); if (c != *want) return false; } return true; }
+// The game's menu loader asks one object to open files, and that object looks inside the data packs. For this one screen
+// it gets the engine's own "file on disk" object instead, pointing at the prepared copy.
+typedef void* (__fastcall *Open_t)(void*, int, const char*); static Open_t o_Open;
+static void* (__cdecl *g_alloc)(size_t); static void* (__fastcall *g_diskFile)(void*, int, const char*, int, int);
+static void* __fastcall Hook_Open(void* self, int, const char* p) {
+    if (IsOptions(p)) {
+#ifdef BENCH
+        Log("open %s", p); if (GetFileAttributesA("Z:\\tmp\\raw.gfx") != INVALID_FILE_ATTRIBUTES) if (void* m = g_alloc(0x18)) { ((uint32_t*)m)[1] = 0x56471e89; ((uint32_t*)m)[2] = 0x9fe1234a; void* f = g_diskFile(m, 0, "Z:\\tmp\\raw.gfx", 1, 0x1ff); g_nativeMenu = true; void** v = *(void***)f; Log("served raw, valid %d len %d", ((bool(__fastcall*)(void*))v[2])(f), ((int(__fastcall*)(void*))v[5])(f)); return f; }
+#endif
+        static int tried = 0; if (!tried) tried = BuildMenu("Data\\UI\\Options\\Opt\\Options.gfx") ? 1 : -1;
+        if (tried == 1) if (void* m = g_alloc(0x18)) { ((uint32_t*)m)[1] = 0x56471e89; ((uint32_t*)m)[2] = 0x9fe1234a; return g_diskFile(m, 0, s_gfx, 1, 0x1ff); }
+    }
+    return o_Open(self, 0, p);
+}
+bool g_menuReady = false;
+void InstallMenu(HMODULE exe) {          // September 2015 build only: addresses are that build's own
+    auto ptr = [](uintptr_t a) { return *(uintptr_t*)(a + g_delta); }; const uintptr_t setAt = 0xb6a266, getAt = 0xb6a2a6;
+    if (ptr(setAt) != 0x706880 + g_delta || ptr(getAt) != 0x7068e0 + g_delta) { Log("Native option pages unavailable"); return; }
+    l_gettop = (decltype(l_gettop))(0x8f8aa0 + g_delta); l_tonumber = (decltype(l_tonumber))(0x8f8dc0 + g_delta); l_pushnumber = (decltype(l_pushnumber))(0x8f9060 + g_delta);
+    o_SetFov = (decltype(o_SetFov))(0x706880 + g_delta); o_GetFov = (decltype(o_GetFov))(0x7068e0 + g_delta);
+    PokePtr(setAt + g_delta, (void*)Hook_SetFov); PokePtr(getAt + g_delta, (void*)Hook_GetFov);
+    const uintptr_t slot = 0xc1b4ec; if (ptr(slot) != 0x889b20 + g_delta) { Log("Native option pages unavailable"); return; }
+    o_Open = (Open_t)(0x889b20 + g_delta); g_alloc = (decltype(g_alloc))(0x90f8c0 + g_delta); g_diskFile = (decltype(g_diskFile))(0x92a420 + g_delta);
+    g_menuReady = PokePtr(slot + g_delta, (void*)Hook_Open);
+}
