@@ -3,7 +3,7 @@ IRON BRIGADE REBORN 3.2
 
 INSTALL
 1. Open the folder that contains IronBrigade.exe.
-2. Copy dinput8.dll into it, next to IronBrigade.exe. Replace the old one.
+2. Copy dinput8.dll into it, next to IronBrigade.exe.
 3. Start the game.
 
 No game files are changed. To uninstall, delete dinput8.dll
@@ -31,20 +31,6 @@ THE SLIDERS (100 = the game's original)
 These scale the game's own settings for each level, so the game's changes
 during missions and cutscenes still happen.
 Film grain only shows in scenes where the game uses it.
-
-UPDATING FROM GRAPHICS+ (3.1 AND OLDER)
-The mod is now called Iron Brigade Reborn. Your GraphicsPlus.ini is
-renamed to IronBrigadeReborn.ini the first time you start the game, so
-your settings stay.
-
-UPDATING FROM 3.0
-The PlayStationPad setting is now MorePads (on unless you had turned
-PlayStation support off).
-
-UPDATING FROM 2.0
-In 2.0, draw distance and detail worked backwards: raising them made
-things worse. 3.0 fixes that and resets those sliders (and shadow distance)
-to 100 once. Edge smoothing is gone: it made no visible difference.
 
 FIRST LAUNCH
 - Display Settings > Resolution: pick 3840x2160 with the highest Hz listed.
