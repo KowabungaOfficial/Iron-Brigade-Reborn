@@ -183,6 +183,9 @@ static DWORD WINAPI Hook_XCap(DWORD i, DWORD fl, XCaps* c) {
     if (i != 0 || !c || !s_any) return ERROR_DEVICE_NOT_CONNECTED;
     memset(c, 0, sizeof *c); c->type = 1; c->sub = 1; c->pad.b = 0xF3FF; c->pad.lt = c->pad.rt = 255; c->pad.lx = c->pad.ly = c->pad.rx = c->pad.ry = 0x7FFF; c->vib.low = c->vib.high = 0xFFFF; return ERROR_SUCCESS;
 }
+#ifdef BENCH
+bool BenchPadSeen() { XState s; return Hook_XGet(0, &s) == ERROR_SUCCESS; }
+#endif
 // Wait (briefly) until it is known whether SDL reads the pads: then the game's own DirectInput pads must be hidden.
 bool PadsHideDirectInput() { for (int i = 0; i < 300 && s_state == 0; i++) Sleep(10); return s_state == 1; }
 

@@ -126,6 +126,12 @@ static void RefreshAf(IDirect3DDevice9* d) {
 typedef HRESULT (WINAPI *D81)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT); static D81 o81;
 typedef HRESULT (WINAPI *D82)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT); static D82 o82;
 typedef HRESULT (WINAPI *D83)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, const void*, UINT); static D83 o83;
+volatile LONG b_afReq = 0;
+static void BenchAf(IDirect3DDevice9* d) {
+    if (!b_afReq || !InterlockedExchange(&b_afReq, 0)) return; char s[600]; int o = snprintf(s, sizeof s, "samplers (min/mip/aniso):");
+    for (DWORD i = 0; i < 8; i++) { DWORD mn = 0, mp = 0, an = 0; d->GetSamplerState(i, D3DSAMP_MINFILTER, &mn); d->GetSamplerState(i, D3DSAMP_MIPFILTER, &mp); d->GetSamplerState(i, D3DSAMP_MAXANISOTROPY, &an); o += snprintf(s + o, sizeof s - o, " %lu/%lu/%lu", mn, mp, an); }
+    Log("%s  (game asked: %lu %lu %lu %lu, level %d)", s, s_an[0], s_an[1], s_an[2], s_an[3], AfLevel());
+}
 static bool Skip(IDirect3DDevice9* d) { if (b_skip != 2) return b_skip != 0; IDirect3DSurface9 *a = nullptr, *b = nullptr; d->GetRenderTarget(0, &a); d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &b); if (a) a->Release(); if (b) b->Release(); return a != b; }
 static LONG b_fd, b_fp;
 static HRESULT WINAPI H81(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { b_draws++; b_fd++; b_fp += b; return Skip(d) ? D3D_OK : o81(d, t, a, b); }
@@ -264,7 +270,7 @@ static void Measure() {
 static HRESULT WINAPI Hook_Present(IDirect3DDevice9* d, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
 #ifdef BENCH
     if (b_statLeft > 0) { b_sumD += b_fd; b_sumP += b_fp; if (--b_statLeft == 0) Log("stats: %.0f draws, %.0f primitives per frame (%ld frames)", b_sumD / b_statN, b_sumP / b_statN, b_statN); }
-    b_fd = 0; b_fp = 0;
+    b_fd = 0; b_fp = 0; BenchAf(d);
 #endif
     Measure(); IconRefresh(d);
 #ifdef BENCH

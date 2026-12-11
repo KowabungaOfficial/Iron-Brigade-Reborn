@@ -178,10 +178,11 @@ static int __cdecl Hook_ShowOptions(void* L) {
 //   f OFF VALUE   float in every frame block from now on (after the mod's own changes), fx OFF clears it
 //   dump OFF N    log N floats of the last frame block from hex OFF      edump OFF N   same for the engine block
 //   stats N       average draw calls and primitives over N frames
-static uint8_t* b_frame; static int b_fo[16]; static float b_fv[16]; static int b_fn = 0;
+static uint8_t* b_frame; static int b_fo[16]; static float b_fv[16]; static int b_fn = 0; static int b_bo[16]; static uint8_t b_bv[16]; static int b_bn = 0;
 void BenchSetValue(int id, float v);
 void BenchStats(int n);
-static void BenchFrame(uint8_t* f) { b_frame = f; for (int i = 0; i < b_fn; i++) *(float*)(f + b_fo[i]) = b_fv[i]; }
+static void BenchFrame(uint8_t* f) { b_frame = f; for (int i = 0; i < b_fn; i++) *(float*)(f + b_fo[i]) = b_fv[i]; for (int i = 0; i < b_bn; i++) f[b_bo[i]] = b_bv[i]; }
+bool BenchPadSeen(); bool UsePsIcons(); extern volatile LONG b_afReq;
 static void BenchPump() {
     static DWORD last = 0; DWORD t = GetTickCount(); if (t - last < 200) return; last = t;
     FILE* fp = fopen("Z:\\tmp\\ibcmd.txt", "rb"); if (!fp) return; char buf[4096]; size_t n = fread(buf, 1, sizeof buf - 1, fp); fclose(fp); buf[n] = 0; DeleteFileA("Z:\\tmp\\ibcmd.txt");
@@ -193,7 +194,12 @@ static void BenchPump() {
         else if (!strcmp(op, "ei") && e) { *(int*)(e + off) = (int)v; Log("cmd engine+%x = %d", off, (int)v); }
         else if (!strcmp(op, "eb") && e) { e[off] = (uint8_t)v; Log("cmd engine+%x = %d", off, (int)v); }
         else if (!strcmp(op, "f") && b_fn < 16) { int i = 0; while (i < b_fn && b_fo[i] != (int)off) i++; b_fo[i] = off; b_fv[i] = v; if (i == b_fn) b_fn++; Log("cmd frame+%x = %g", off, v); }
-        else if (!strcmp(op, "fx")) { b_fn = 0; Log("cmd frame overrides cleared"); }
+        else if (!strcmp(op, "fx")) { b_fn = 0; b_bn = 0; Log("cmd frame overrides cleared"); }
+        else if (!strcmp(op, "fb") && b_bn < 16) { int i = 0; while (i < b_bn && b_bo[i] != (int)off) i++; b_bo[i] = off; b_bv[i] = (uint8_t)v; if (i == b_bn) b_bn++; Log("cmd frame byte+%x = %d", off, (int)v); }
+        else if (!strcmp(op, "bdump") && b_frame) { int c = (int)v; if (c < 1) c = 1; if (c > 64) c = 64; char s[400]; int o = snprintf(s, sizeof s, "bdump %x:", off); for (int i = 0; i < c; i++) o += snprintf(s + o, sizeof s - o, " %d", b_frame[off + i]); Log("%s", s); }
+        else if (!strcmp(op, "state")) Log("state: rate %d fps %d dof %d vig %d grain %d grade %d fog %d bloom %g shadow %g draw %g lod %g grass %g af %d pads %d icons %d ssaa %d borderless %d | ps icons %d, game sees pad %d, ssaa live %d, borderless now %d",
+            cfg.frameRate, cfg.showFps, cfg.dof, cfg.vignette, cfg.grain, cfg.colorGrade, cfg.fog, cfg.bloomStrength, cfg.shadowDistance, cfg.drawDistance, cfg.lodDistance, cfg.grass, cfg.anisotropy, cfg.morePads, cfg.buttonIcons, cfg.ssaa, cfg.borderless, UsePsIcons(), BenchPadSeen(), DisplaySsaaLive(), DisplayBorderless());
+        else if (!strcmp(op, "af")) InterlockedExchange(&b_afReq, 1);
         else if ((!strcmp(op, "dump") && b_frame) || (!strcmp(op, "edump") && e)) { uint8_t* b = op[0] == 'd' ? b_frame : e; int c = (int)v; if (c < 1) c = 1; if (c > 64) c = 64;
             char s[1200]; int o = snprintf(s, sizeof s, "%s %x:", op, off); for (int i = 0; i < c && o < (int)sizeof s - 20; i++) o += snprintf(s + o, sizeof s - o, " %g", *(float*)(b + off + 4 * i)); Log("%s", s); }
         else if (!strcmp(op, "n")) { uint8_t* pr = Profile(); if (pr) { pr[off] = (uint8_t)v; InterlockedExchange(&g_requestSaveOptions, 1); Log("cmd profile+%x = %d", off, (int)v); } }

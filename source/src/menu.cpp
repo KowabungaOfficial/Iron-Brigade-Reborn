@@ -39,6 +39,9 @@ static float GetValue(int id) {
 static float Clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static void SetValue(int id, float v) {
     int b = v > 0.5f, i = (int)(v + 0.5f);
+#ifdef BENCH
+    Log("menu set %d = %g", id, v);
+#endif
     switch (id) {
     case 1: if (i >= 0 && i < 7) cfg.frameRate = kRates[i]; break;
     case 2: cfg.showFps = b; break;    case 3: cfg.dof = b; break;        case 4: cfg.vignette = b; break;
