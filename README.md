@@ -34,8 +34,6 @@ Installation
 
 To uninstall, delete `dinput8.dll` (and `IronBrigadeReborn.ini` / `IronBrigadeReborn.log`).
 
-Updating from Graphics+ (the mod's old name): replace the DLL. Your settings carry over.
-
 
 Features
 -------
@@ -134,24 +132,11 @@ Changelog
 -------
 
 **3.2**
-- Renamed from Graphics+ to Iron Brigade Reborn. Settings carry over.
-
-**3.1**
-- Controllers through SDL 2: PlayStation, Switch and most other pads, alongside Xbox.
-- All connected pads control player 1.
-- PlayStation button icons from the game's own artwork, L1/R1 labels on screens that had LB/RB drawn in.
-- New Button Icons and More Pads options.
-
-**3.0**
-- Draw distance and detail sliders worked backwards: fixed.
-- Shadow distance now only moves the far shadows; nearby shadows stay sharp.
-- Object detail now also covers model detail.
-- Edge smoothing removed (it made no visible difference). Bloom strength moved to the first page.
-
-**2.0**
-- Support for the September 2015 build.
-- Options added to the game's own menu.
-- PS5 / PS4 and Xbox One controller support, plug in any time.
-
-**1.0**
-- 120 fps simulation and rendering, 4K, FOV up to 120, effect toggles and the F10 panel.
+- Runs at 120 fps by default (choose 30 up to 240), with the whole game running at that rate and at normal speed.
+- 4K and every other resolution your screen offers. FOV slider goes up to 120.
+- New options in the game's own Display Settings menu: frame rate, frame rate counter, texture filtering up to 16x, bloom strength, depth of field, vignette, film grain, color grading and fog.
+- Draw distance and object detail up to 400%, shadow distance up to 300%, and grass density.
+- Presets: Clean Image, Original Look and Highest Quality.
+- Works with Xbox, PlayStation 5 / 4 / 3, Switch Pro, Joy-Cons, 8BitDo and hundreds of other controllers, with vibration. Plug in any time. Every connected pad controls player 1.
+- Button icons match the device you're using: keyboard, Xbox, or PlayStation buttons taken from the game's own PS3 artwork.
+- F10 opens the same options over the game.
