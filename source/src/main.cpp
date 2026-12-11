@@ -20,7 +20,7 @@ static void WriteF(const char* k, float v) { char b[32]; snprintf(b, sizeof b, "
 #define FIELDS(I, F) \
     I(FrameRate, frameRate, 30, 240) I(DepthOfField, dof, 0, 1) I(Vignette, vignette, 0, 1) I(FilmGrain, grain, 0, 1) I(ColorGrading, colorGrade, 0, 1) \
     I(Fog, fog, 0, 1) F(BloomStrength, bloomStrength, 0, 2) F(ShadowDistance, shadowDistance, .5f, 3) F(DrawDistance, drawDistance, .5f, 4) \
-    F(DetailDistance, lodDistance, .5f, 4) F(GrassDensity, grass, 0, 1) I(AnisotropicFiltering, anisotropy, 0, 16) I(ShowFrameRate, showFps, 0, 1) I(MorePads, morePads, 0, 1) I(ButtonIcons, buttonIcons, 0, 2) I(MenuKey, menuKey, 1, 254)
+    F(DetailDistance, lodDistance, .5f, 4) F(GrassDensity, grass, 0, 1) I(AnisotropicFiltering, anisotropy, 0, 16) I(ShowFrameRate, showFps, 0, 1) I(MorePads, morePads, 0, 1) I(ButtonIcons, buttonIcons, 0, 2) I(Supersampling, ssaa, 1, 4) I(BorderlessWindow, borderless, 0, 1) I(MenuKey, menuKey, 1, 254)
 static const int kSettingsVersion = 3;
 const char* ModDir() { return s_dir; }
 void LoadSettings() {
@@ -31,6 +31,7 @@ void LoadSettings() {
     FIELDS(I, F)
 #undef I
 #undef F
+    if (cfg.ssaa == 3) cfg.ssaa = 2;
     // Before 3.0 the draw and detail distances worked backwards, so values saved then mean the opposite now.
     if (ReadI("SettingsVersion", 0, 0, 1000) < kSettingsVersion && GetFileAttributesA(s_ini) != INVALID_FILE_ATTRIBUTES) {
         cfg.drawDistance = cfg.lodDistance = cfg.shadowDistance = 1.0f; WritePrivateProfileStringA(SEC, "EdgeBlendAA", nullptr, s_ini); SaveSettings();
@@ -121,10 +122,11 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID) {
         char old[MAX_PATH]; snprintf(old, sizeof old, "%s\\GraphicsPlus.ini", s_dir); MoveFileA(old, s_ini);
         snprintf(old, sizeof old, "%s\\GraphicsPlus.log", s_dir); DeleteFileA(old);
     }
-    DeleteFileA(s_log); Log("Iron Brigade Reborn 3.2"); LoadSettings();
+    DeleteFileA(s_log); Log("Iron Brigade Reborn 3.3"); LoadSettings();
     if (GetFileAttributesA(s_ini) == INVALID_FILE_ATTRIBUTES) SaveSettings();
     if (HMODULE u = GetModuleHandleA("user32.dll")) if (auto f = (BOOL(WINAPI*)())GetProcAddress(u, "SetProcessDPIAware")) f();   // otherwise Windows stretches a 4K window
     HMODULE exe = GetModuleHandleA(nullptr); if (ApplyPatches(exe) && g_build == 9) { InstallMenu(exe); InstallIcons(exe); }
+    InstallDisplay(exe);
     InstallPads(exe);
     if (!HookImport(exe, "d3d9.dll", "Direct3DCreate9", (void*)Hook_Direct3DCreate9)) Log("Could not hook Direct3D: the settings panel will not appear");
     return TRUE;

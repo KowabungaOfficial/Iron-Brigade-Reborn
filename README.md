@@ -1,6 +1,6 @@
 # <img style="width: 52px; height: 52px;" src="images/logo.png"> Iron Brigade Reborn
 
-Iron Brigade is back at full speed. Now with a true 120 fps (up to 240), 4K, a FOV slider up to 120, more graphics options inside the game's own menus, working draw distance and detail sliders, and support for almost every controller with matching button icons. The game from 2011 plays like new.
+Iron Brigade is back at full speed. Now with a true 120 fps (up to 240), 4K, a FOV slider up to 120, a borderless window, supersampling, more graphics options inside the game's own menus, working draw distance and detail sliders, and support for almost every controller with matching button icons. The game from 2011 plays like new.
 
 <!-- Screenshots: put your pictures in an images folder as screenshot(1).png to screenshot(4).png, then delete this line and the two arrows below.
 <h2 align="center">Screenshots</h2>
@@ -27,7 +27,7 @@ file is changed, and it works offline.
 Installation
 -------
 
-1. Download `Iron-Brigade-Reborn-3.2.zip` from the [Releases](../../releases) page
+1. Download `Iron-Brigade-Reborn-3.3.zip` from the [Releases](../../releases) page
    (or `dinput8.dll` from this page).
 2. Copy `dinput8.dll` into the folder that contains `IronBrigade.exe`.
 3. Start the game. In Display Settings, pick your resolution with the highest Hz listed.
@@ -41,6 +41,12 @@ Features
 - **High frame rate:** 30, 60, 90, 120 (default), 144, 165 or 240 fps, with the game's
   simulation running at the same rate and at normal speed.
 - **Resolution and view:** 4K and every other mode your screen offers; FOV slider up to 120.
+- **Borderless window:** the game fills the screen without a frame, at your desktop
+  resolution, so switching to other windows is instant. VSync works there too. Alt+Enter
+  and the game's own Fullscreen setting switch between it and fullscreen.
+- **Supersampling:** the game's own anti-aliasing, now in the menu: 2x draws twice the
+  pixels, 4x four times, then scales the picture down. Very clean edges, heavy at 4K.
+  Changes apply right away.
 - **Graphics options in the game's own menu:** frame rate, frame rate counter, texture
   filtering up to 16x, bloom strength, depth of field, vignette, film grain, color grading
   and fog on/off.
@@ -64,8 +70,12 @@ Help & Options > Settings & Controls
 | --- | --- |
 | Settings & Controls | FOV (right end = 120) |
 | Display Settings | Resolution, VSync, shadows, SSAO, FXAA, bloom (the game's own) |
-| Display Settings > More Graphics Options | Frame rate, frame rate counter, texture filter, bloom strength, depth of field, vignette, film grain, color grading, fog |
-| More Graphics Options > Distances and Presets | Draw distance, object detail, shadow distance, grass, button icons, more pads, presets |
+| Display Settings > More Graphics Options | Frame rate, frame rate counter, borderless window, supersampling, texture filter, bloom strength, depth of field, vignette, film grain |
+| More Graphics Options > More Options | Draw distance, object detail, shadow distance, grass, color grading, fog, button icons, more pads |
+| More Options > Presets | Clean Image, Original Look, Highest Quality |
+
+The `-ssaa2x` and `-ssaa4x` launch options still work while Supersampling is set to Off;
+a setting in the menu takes their place.
 
 
 Controllers and button icons
@@ -130,6 +140,11 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.3**
+- Borderless window option. It runs at your desktop resolution, keeps VSync, and switches with Alt+Enter.
+- Supersampling option (Off, 2x, 4x): the game's own anti-aliasing, switchable while playing.
+- The extra settings now take three pages: Frame Rate and Display, More Options, and Presets.
 
 **3.2**
 - Runs at 120 fps by default (choose 30 up to 240), with the whole game running at that rate and at normal speed.

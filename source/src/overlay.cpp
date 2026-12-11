@@ -131,6 +131,19 @@ static LONG b_fd, b_fp;
 static HRESULT WINAPI H81(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { b_draws++; b_fd++; b_fp += b; return Skip(d) ? D3D_OK : o81(d, t, a, b); }
 static HRESULT WINAPI H82(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { b_draws++; b_fd++; b_fp += f; return Skip(d) ? D3D_OK : o82(d, t, a, b, c, e, f); }
 static HRESULT WINAPI H83(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { b_draws++; b_fd++; b_fp += c; return Skip(d) ? D3D_OK : o83(d, t, a, b, c); }
+typedef HRESULT (WINAPI *D23)(IDirect3DDevice9*, UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL, IDirect3DTexture9**, HANDLE*); static D23 o23;
+typedef HRESULT (WINAPI *D28)(IDirect3DDevice9*, UINT, UINT, D3DFORMAT, D3DMULTISAMPLE_TYPE, DWORD, BOOL, IDirect3DSurface9**, HANDLE*); static D28 o28;
+typedef HRESULT (WINAPI *D29)(IDirect3DDevice9*, UINT, UINT, D3DFORMAT, D3DMULTISAMPLE_TYPE, DWORD, BOOL, IDirect3DSurface9**, HANDLE*); static D29 o29;
+static void Stk(char* o, int n) {   // heuristic stack walk: words that point just after a call in the exe
+    uintptr_t* sp = (uintptr_t*)__builtin_frame_address(0); int k = 0; o[0] = 0;
+    for (int i = 0; i < 400 && k < n; i++) { uintptr_t v = sp[i]; if (v > 0x401000 && v < 0xb90000) { uint8_t* c = (uint8_t*)v; if (c[-5] == 0xE8 || (c[-6] == 0xFF && c[-5] == 0x15) || (c[-2] == 0xFF && (c[-1] & 0xF8) == 0xD0) || (c[-3] == 0xFF && (c[-2] & 0x38) == 0x10)) { k++; sprintf(o + strlen(o), " %x", (unsigned)v); } } } }
+static HRESULT WINAPI H23(IDirect3DDevice9* d, UINT w, UINT h, UINT l, DWORD u, D3DFORMAT f, D3DPOOL p, IDirect3DTexture9** t, HANDLE* s) {
+    if (u & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL)) { char st[200]; Stk(st, 10); Log("RTTEX %ux%u fmt %d usage %lx stk%s", w, h, (int)f, (unsigned long)u, st); }
+    return o23(d, w, h, l, u, f, p, t, s); }
+static HRESULT WINAPI H28(IDirect3DDevice9* d, UINT w, UINT h, D3DFORMAT f, D3DMULTISAMPLE_TYPE m, DWORD q, BOOL lk, IDirect3DSurface9** o, HANDLE* s) {
+    Log("RTSURF %ux%u fmt %d ms %d ret %p", w, h, (int)f, (int)m, __builtin_return_address(0)); return o28(d, w, h, f, m, q, lk, o, s); }
+static HRESULT WINAPI H29(IDirect3DDevice9* d, UINT w, UINT h, D3DFORMAT f, D3DMULTISAMPLE_TYPE m, DWORD q, BOOL lk, IDirect3DSurface9** o, HANDLE* s) {
+    Log("DSSURF %ux%u fmt %d ms %d ret %p", w, h, (int)f, (int)m, __builtin_return_address(0)); return o29(d, w, h, f, m, q, lk, o, s); }
 #endif
 
 // ------------------------------------------------------------ the panel
@@ -164,8 +177,16 @@ static void DrawPanel() {
         if (ImGui::BeginCombo("Frame rate", cur)) { for (int r : rates) { char t[32]; snprintf(t, sizeof t, "%d%s", r, r == 30 ? " (original)" : ""); if (ImGui::Selectable(t, r == cfg.frameRate)) { cfg.frameRate = r; s_dirty = true; } } ImGui::EndCombo(); }
         Tip("Runs gameplay, animation, physics and camera at this rate. Match it to your monitor.");
         if (cfg.frameRate != g_activeRate) ImGui::TextColored(ImVec4(1, .8f, .3f, 1), "Restart the game to switch from %d to %d.", g_activeRate, cfg.frameRate);
-        Native("VSync", 0x144, "Stops tearing. Works in fullscreen.");
+        Native("VSync", 0x144, "Stops tearing. Works in fullscreen and in a borderless window.");
         Check("Show frame rate in the corner", &cfg.showFps);
+
+        ImGui::SeparatorText("Display");
+        { bool b = DisplayBorderless(); if (ImGui::Checkbox("Borderless window", &b)) DisplaySetBorderless(b); }
+        Tip("A window without a frame that covers the whole screen, at your desktop resolution. Switching away from the game is instant. Turning it off goes back to fullscreen.");
+        static const char* ss[] = { "Off", "2x", "4x" }; int si = cfg.ssaa >= 4 ? 2 : cfg.ssaa >= 2 ? 1 : 0;
+        if (ImGui::BeginCombo("Supersampling", ss[si])) { for (int i = 0; i < 3; i++) if (ImGui::Selectable(ss[i], i == si)) { cfg.ssaa = i == 2 ? 4 : i == 1 ? 2 : 1; s_dirty = true; } ImGui::EndCombo(); }
+        Tip("The game's own anti-aliasing: draws the picture at a higher resolution and scales it down. 2x draws twice the pixels, 4x four times. Very sharp edges, but heavy at 4K.");
+        if (cfg.ssaa > 1 && DisplaySsaaLive() < cfg.ssaa) ImGui::TextColored(ImVec4(1, .8f, .3f, 1), "Your graphics card allows %s at this resolution.", DisplaySsaaLive() > 1 ? "2x" : "no supersampling");
 
         ImGui::SeparatorText("Camera");
         uint8_t* p = g_gfxPatched ? Profile() : nullptr; float a = s_h ? (float)s_w / s_h : 16.f / 9; float h = p ? VerticalToHorizontal(*(float*)(p + 0x160), a) : 79;
@@ -274,12 +295,15 @@ static void LogMode(const char* what, const D3DPRESENT_PARAMETERS* p) {
     Log("%s: %ux%u %s, refresh %u Hz, vsync %s", what, p->BackBufferWidth, p->BackBufferHeight, p->Windowed ? "windowed" : "fullscreen", p->FullScreen_RefreshRateInHz, p->PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE ? "off" : "on");
 }
 static HRESULT WINAPI Hook_Reset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* p) {
+    DisplayBeforeReset(p, s_hwnd);
     EnterCriticalSection(&s_cs); if (s_ui) ImGui_ImplDX9_InvalidateDeviceObjects(); HRESULT h = o_Reset(d, p); ResetSamplers(); LeaveCriticalSection(&s_cs);
     if (SUCCEEDED(h)) LogMode("Display mode", p); else Log("Display mode change failed: %08lx", (unsigned long)h);
     return h;
 }
 static HRESULT WINAPI Hook_CreateDevice(IDirect3D9* o, UINT ad, D3DDEVTYPE ty, HWND w, DWORD fl, D3DPRESENT_PARAMETERS* p, IDirect3DDevice9** out) {
     fl &= ~D3DCREATE_PUREDEVICE;                   // a pure device cannot report its state, which the panel must restore
+    { D3DCAPS9 c; if (SUCCEEDED(o->GetDeviceCaps(ad, ty, &c))) DisplayDeviceCaps(c.MaxTextureWidth, c.MaxTextureHeight); }
+    DisplayBeforeReset(p, w);
     HRESULT h = o_CreateDevice(o, ad, ty, w, fl, p, out);
     if (FAILED(h) || !out || !*out) { Log("CreateDevice failed: %08lx", (unsigned long)h); return h; }
     LogMode("Display mode", p); D3DCAPS9 c; if (SUCCEEDED(o->GetDeviceCaps(ad, ty, &c)) && (c.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC)) s_maxAniso = c.MaxAnisotropy;
@@ -289,6 +313,7 @@ static HRESULT WINAPI Hook_CreateDevice(IDirect3D9* o, UINT ad, D3DDEVTYPE ty, H
     if (v[65] != (void*)Hook_SetTexture)      { o_SetTexture = (SetTexture_t)v[65]; WritePtr(&v[65], (void*)Hook_SetTexture); }
     if (v[69] != (void*)Hook_SetSamplerState) { o_SetSamplerState = (SetSamplerState_t)v[69]; WritePtr(&v[69], (void*)Hook_SetSamplerState); }
 #ifdef BENCH
+    if (v[23] != (void*)H23) { o23 = (D23)v[23]; WritePtr(&v[23], (void*)H23); o28 = (D28)v[28]; WritePtr(&v[28], (void*)H28); o29 = (D29)v[29]; WritePtr(&v[29], (void*)H29); }
     o81 = (D81)v[81]; WritePtr(&v[81], (void*)H81); o82 = (D82)v[82]; WritePtr(&v[82], (void*)H82); o83 = (D83)v[83]; WritePtr(&v[83], (void*)H83);
 #endif
     HWND win = p->hDeviceWindow ? p->hDeviceWindow : w;

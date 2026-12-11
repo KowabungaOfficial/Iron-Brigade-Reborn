@@ -52,15 +52,15 @@ def place(depth,ch,x,y,name=None):
     w=W(); w.u(0,2); X,Y=round(x*20),round(y*20); n=max(X.bit_length(),Y.bit_length(),(~X).bit_length(),(~Y).bit_length())+1; w.u(n,5); w.u(X,n); w.u(Y,n)
     return tag(26,bytes([0x26 if name else 6])+struct.pack('<HH',depth,ch)+w.out()+(name.encode()+b'\0' if name else b''))
 TOG,SLI,CHO,BTN,BG=69,79,85,28,81
-P6,P7,INIT=900,901,902
+P6,P7,INIT,P8=900,901,902,903
 def page(i,rows,bg):
     d=struct.pack('<HH',i,1)+place(1,bg,0,0)
     for k,(t,y) in enumerate(rows): d+=place(10+k*20,t,{TOG:53,SLI:53,CHO:53,BTN:0}[t],y,'r%d'%k)
     d+=place(300,86,150.4,145.4,'h0')+place(301,87,137.35,344,'h1')
     return tag(39,d+tag(1,b'')+tag(0,b''))
 exec(open('layout.py').read())
-defs=page(P6,ROWS6,BG)+page(P7,ROWS7,BG)
-places=place(360,P6,-23,0,'page6')+place(365,P7,-23,0,'page7')
+defs=page(P6,ROWS6,BG)+page(P7,ROWS7,BG)+page(P8,ROWS8,BG)
+places=place(360,P6,-23,0,'page6')+place(365,P7,-23,0,'page7')+place(368,P8,-23,0,'page8')
 p3=place(120,BTN,0,OPEN_Y,'gp_open')
 init=tag(39,struct.pack('<HH',INIT,0)+tag(0,b''))+tag(59,struct.pack('<H',INIT)+code+b'\0')
 def arr(n,b): return 'static const unsigned char %s[%d] = {\n%s\n};\n'%(n,len(b),'\n'.join('    '+','.join(str(x) for x in b[i:i+32])+',' for i in range(0,len(b),32)))

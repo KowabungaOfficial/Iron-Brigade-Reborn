@@ -22,6 +22,8 @@ struct Settings {
     int   showFps = 0;
     int   morePads = 1;         // read every controller through SDL (otherwise only the game's own XInput)
     int   buttonIcons = 0;      // 0 follow the pad in use, 1 Xbox, 2 PlayStation
+    int   ssaa = 1;             // supersampling: 1 off, 2 (twice as wide), 4 (twice as wide and high)
+    int   borderless = 0;       // the game's windowed mode without a frame, covering the screen
     int   menuKey = VK_F10;
 };
 extern Settings cfg;
@@ -46,6 +48,7 @@ extern volatile LONG g_requestSaveOptions;
 extern volatile LONG g_optionsMenuOpen;
 
 bool PokePtr(uintptr_t at, void* value);
+bool PokeBytes(uintptr_t at, const void* p, size_t n);
 
 // main.cpp
 bool HookImport(HMODULE exe, const char* dll, const char* fn, void* to, void** was = nullptr);
@@ -71,6 +74,15 @@ size_t InflateZ(const uint8_t* src, size_t n, uint8_t* dst, size_t cap);   // me
 const char* ModDir();                      // main.cpp
 void ApplyPreset(int n);         // 1 clean, 2 original, 3 highest, 4 defaults
 extern bool g_menuReady, g_nativeMenu;
+
+// display.cpp
+void InstallDisplay(HMODULE exe);
+void DisplayPump();
+void DisplayBeforeReset(void* presentParams, HWND deviceWindow);
+void DisplayDeviceCaps(UINT maxW, UINT maxH);
+void DisplaySetBorderless(bool on);
+bool DisplayBorderless();        // the game is in a borderless window right now
+int  DisplaySsaaLive();          // supersampling factor in use
 
 // overlay.cpp
 struct IUnknown;

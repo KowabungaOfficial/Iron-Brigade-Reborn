@@ -35,6 +35,7 @@ static bool Poke(uintptr_t a, const void* p, size_t n) {
     FlushInstructionCache(GetCurrentProcess(), (void*)a, n);
     return true;
 }
+bool PokeBytes(uintptr_t at, const void* p, size_t n) { return Poke(at, p, n); }
 bool PokePtr(uintptr_t at, void* v) { uint32_t x = (uint32_t)(uintptr_t)v; return Poke(at, &x, 4); }
 static uint8_t **s_pProfile, **s_pEngine;
 static uint8_t* RawProfile() { uint8_t* s = s_pProfile ? *s_pProfile : nullptr; return s ? *(uint8_t**)(s + 0x14) : nullptr; }
@@ -236,7 +237,7 @@ extern "C" void __cdecl ApplyFrameOverrides(uint8_t*, uint8_t* f) {
     if (s_cascadeEnd) { float end = s_cascadeEnd * cfg.shadowDistance; if (*s_pCascadeEnd != end) *s_pCascadeEnd = end; }
 }
 extern "C" void __cdecl MainThreadPump() {
-    PadPump();
+    PadPump(); DisplayPump();
 #ifdef BENCH
     BenchPump();
 #endif

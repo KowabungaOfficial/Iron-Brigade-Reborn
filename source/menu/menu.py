@@ -67,18 +67,18 @@ P.gpButton = gpButton
 
 def gpFill():
     a = this.page6
-    a.h0.text = "FRAME RATE AND IMAGE"
-    a.h1.text = "EFFECTS"
+    a.h0.text = "FRAME RATE AND DISPLAY"
+    a.h1.text = "IMAGE"
     this.gpChoice(a.r0, 1, "FRAME RATE", ["30 FPS", "60 FPS", "90 FPS", "120 FPS", "144 FPS", "165 FPS", "240 FPS"])
     this.gpToggle(a.r1, 2, "SHOW FRAME RATE")
-    this.gpChoice(a.r2, 9, "TEXTURE FILTER", ["STANDARD", "2X", "4X", "8X", "16X"])
-    this.gpSlider(a.r3, 10, "BLOOM", 0, 200)
-    this.gpToggle(a.r4, 3, "DEPTH OF FIELD")
-    this.gpToggle(a.r5, 4, "VIGNETTE")
-    this.gpToggle(a.r6, 5, "FILM GRAIN")
-    this.gpToggle(a.r7, 6, "COLOR GRADING")
-    this.gpToggle(a.r8, 7, "FOG")
-    this.gpButton(a.r9, "DISTANCES AND PRESETS", "gpMore")
+    this.gpToggle(a.r2, 18, "BORDERLESS WINDOW")
+    this.gpChoice(a.r3, 17, "SUPERSAMPLING", ["OFF", "2X", "4X"])
+    this.gpChoice(a.r4, 9, "TEXTURE FILTER", ["STANDARD", "2X", "4X", "8X", "16X"])
+    this.gpSlider(a.r5, 10, "BLOOM", 0, 200)
+    this.gpToggle(a.r6, 3, "DEPTH OF FIELD")
+    this.gpToggle(a.r7, 4, "VIGNETTE")
+    this.gpToggle(a.r8, 5, "FILM GRAIN")
+    this.gpButton(a.r9, "MORE OPTIONS", "gpMore")
     b = this.page7
     b.h0.text = "DISTANCE AND DETAIL"
     b.h1.text = "MORE"
@@ -86,11 +86,17 @@ def gpFill():
     this.gpSlider(b.r1, 13, "OBJECT DETAIL", 50, 400)
     this.gpSlider(b.r2, 11, "SHADOW DISTANCE", 50, 300)
     this.gpSlider(b.r3, 14, "GRASS", 0, 100)
-    this.gpChoice(b.r4, 16, "BUTTON ICONS", ["AUTOMATIC", "XBOX", "PLAYSTATION"])
-    this.gpToggle(b.r5, 15, "MORE PADS")
-    this.gpButton(b.r6, "CLEAN IMAGE", "gpClean")
-    this.gpButton(b.r7, "ORIGINAL LOOK", "gpOriginal")
-    this.gpButton(b.r8, "HIGHEST QUALITY", "gpHighest")
+    this.gpToggle(b.r4, 6, "COLOR GRADING")
+    this.gpToggle(b.r5, 7, "FOG")
+    this.gpChoice(b.r6, 16, "BUTTON ICONS", ["AUTOMATIC", "XBOX", "PLAYSTATION"])
+    this.gpToggle(b.r7, 15, "MORE PADS")
+    this.gpButton(b.r8, "PRESETS", "gpPresets")
+    c = this.page8
+    c.h0.text = "PRESETS"
+    c.h1.text = ""
+    this.gpButton(c.r0, "CLEAN IMAGE", "gpClean")
+    this.gpButton(c.r1, "ORIGINAL LOOK", "gpOriginal")
+    this.gpButton(c.r2, "HIGHEST QUALITY", "gpHighest")
 P.gpFill = gpFill
 
 def gpClean():
@@ -104,6 +110,8 @@ def gpHighest():
     this.gpFill()
 def gpMore():
     this.gotoPage(7)
+def gpPresets():
+    this.gotoPage(8)
 def gpOpen():
     if this.m_bOptionsChanged: this.saveDisplayChanges()
     if this.m_bIsSettingsAcceptPopupOpen == False: this.gotoPage(6)
@@ -111,6 +119,7 @@ P.gpClean = gpClean
 P.gpOriginal = gpOriginal
 P.gpHighest = gpHighest
 P.gpMore = gpMore
+P.gpPresets = gpPresets
 P.gpOpen = gpOpen
 
 def initControls():
@@ -130,19 +139,24 @@ def setupMenuControls():
     nxt.upControl = mine
     a = this.page6
     b = this.page7
+    c = this.page8
     la = [a.r0, a.r1, a.r2, a.r3, a.r4, a.r5, a.r6, a.r7, a.r8, a.r9]
     lb = [b.r0, b.r1, b.r2, b.r3, b.r4, b.r5, b.r6, b.r7, b.r8]
+    lc = [c.r0, c.r1, c.r2]
     if this.m_bIsGamepad == False:
         if this.iPage == 6: la.push(this.backButton)
         if this.iPage == 7: lb.push(this.backButton)
+        if this.iPage == 8: lc.push(this.backButton)
     _global.Options.OptionsControl.setupMenu(la, True)
     _global.Options.OptionsControl.setupMenu(lb, True)
+    _global.Options.OptionsControl.setupMenu(lc, True)
 P.setupMenuControls = setupMenuControls
 
 def gotoPage(page):
     this.gp_gotoPage(page)
     this.page6._visible = page == 6
     this.page7._visible = page == 7
+    this.page8._visible = page == 8
     if page > 5:
         this.page1._visible = False
         this.page2._visible = False
@@ -158,14 +172,17 @@ def gotoPage(page):
         this.hintbar._visible = this.m_bIsGamepad
         this.hintbar.Layout()
         if page == 6: _global.g_Navigator.SetCurrentFocus(this.page6.r0)
-        else: _global.g_Navigator.SetCurrentFocus(this.page7.r0)
+        if page == 7: _global.g_Navigator.SetCurrentFocus(this.page7.r0)
+        if page == 8: _global.g_Navigator.SetCurrentFocus(this.page8.r0)
 P.gotoPage = gotoPage
 
 def exitToMenu():
     if this.iPage > 5:
         this.gpSet(41, 0)
-        if this.iPage == 7: this.gotoPage(6)
-        else: this.gotoPage(3)
+        if this.iPage == 8: this.gotoPage(7)
+        else:
+            if this.iPage == 7: this.gotoPage(6)
+            else: this.gotoPage(3)
         _global.Common.Sounds.PlaySound(_global.Common.Sounds.SOUND_BACK)
     else:
         this.gp_exitToMenu()

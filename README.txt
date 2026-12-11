@@ -1,4 +1,4 @@
-IRON BRIGADE REBORN 3.2
+IRON BRIGADE REBORN 3.3
 =======================
 
 INSTALL
@@ -13,13 +13,29 @@ WHERE THE OPTIONS ARE
 Help & Options > Settings & Controls
 - FOV: the slider's right end is 120 degrees.
 - Display Settings > MORE GRAPHICS OPTIONS:
-  frame rate, frame rate counter, texture filter, bloom strength,
-  depth of field, vignette, film grain, color grading, fog.
-- MORE GRAPHICS OPTIONS > DISTANCES AND PRESETS:
-  draw distance, object detail, shadow distance, grass, button icons,
-  more pads on/off, and one-click presets.
+  frame rate, frame rate counter, borderless window, supersampling,
+  texture filter, bloom strength, depth of field, vignette, film grain.
+- MORE GRAPHICS OPTIONS > MORE OPTIONS:
+  draw distance, object detail, shadow distance, grass, color grading,
+  fog, button icons, more pads on/off.
+- MORE OPTIONS > PRESETS: one-click presets.
 VSync, shadows, SSAO, FXAA and bloom on/off stay on the Display Settings page.
 Motion blur and chromatic aberration are not in this game.
+
+BORDERLESS WINDOW
+- The game fills the screen without a frame, so switching to other
+  windows is instant. It runs at your desktop resolution.
+- VSync on the Display Settings page works here too.
+- Alt+Enter and the game's own Fullscreen setting switch between this and
+  fullscreen. Turning Borderless off goes back to fullscreen.
+
+SUPERSAMPLING
+- The game's own anti-aliasing: it draws the picture larger and scales it
+  down. 2X draws twice the pixels, 4X four times.
+- Very clean edges, but heavy: at 4K, 4X means drawing an 8K picture.
+  At 1080p or 1440p it is affordable on most recent graphics cards.
+- Changes apply right away (the screen goes black for a moment).
+- The -ssaa2x and -ssaa4x launch options still work while it is OFF.
 
 THE SLIDERS (100 = the game's original)
 - Draw distance: higher keeps smaller objects visible further away.
@@ -61,7 +77,7 @@ BUTTON ICONS
   Xbox and most pads: Xbox buttons;
   PlayStation pads: Cross, Circle, Square, Triangle, L1/R1, L2/R2 and
   the sticks, taken from the game's own PlayStation 3 artwork.
-- MORE GRAPHICS OPTIONS > DISTANCES AND PRESETS > BUTTON ICONS:
+- MORE GRAPHICS OPTIONS > MORE OPTIONS > BUTTON ICONS:
   AUTOMATIC (follows the last pad you used), XBOX or PLAYSTATION.
 - Still Xbox-only: the LB/RB arrows on the pilot selection screen and LS/RS
   on the leaderboards. Start and Select show the PS3 START and SELECT pictures.
@@ -78,7 +94,8 @@ Otherwise the games will go out of step. Co-op has not been tested.
 
 IF SOMETHING GOES WRONG
 - Below your chosen rate at 4K: set draw distance and object detail back
-  to 100, then turn off SSAO, then shadows, then lower the resolution.
+  to 100, turn supersampling off, then turn off SSAO, then shadows,
+  then lower the resolution.
 - Game speed or behavior looks wrong: set Frame rate to 30 and restart.
   That is the original timing.
 - MORE GRAPHICS OPTIONS is missing: press F10 for a panel with the same
