@@ -1,4 +1,4 @@
-# Iron Brigade Reborn
+# <img style="width: 52px; height: 52px;" src="images/logo.png"> Iron Brigade Reborn
 
 Iron Brigade is back at full speed. Now with a true 120 fps (up to 240), 4K, a FOV slider up to 120, more graphics options inside the game's own menus, working draw distance and detail sliders, and support for almost every controller with matching button icons. The game from 2011 plays like new.
 
