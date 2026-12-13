@@ -32,6 +32,9 @@ struct Settings {
     float padSens = 8.5f;       // camera turn speed with a controller, on the game's Mouse Sensitivity scale (3 to 12)
     int   splitLayout = 0;      // split screen with two players: 0 one above the other, 1 side by side
     int   taa = 0;              // temporal anti-aliasing (off by default)
+    int   netMode = 0;          // online play: 0 Internet (the host's game is the server), 1 P2P, 2 your network (LAN), 3 Steam
+    int   netPort = 28650;      // the host's game port (TCP)
+    uint32_t netKey = 0;        // who this player is online when Steam is not signed in
 };
 extern Settings cfg;
 extern int   g_activeRate;       // rate actually patched in this run (30 = untouched)

@@ -7,15 +7,14 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include "steamnet.h"
 
-#define TC __attribute__((thiscall))
-typedef uint64_t SteamId;
 static const SteamId kUserBase = 0x0110000100000000ULL | 0x49420000u;      // player n is kUserBase + n
 static const SteamId kLobbyBase = 0x0174000000000000ULL | 0x49425200u;     // a chat-type ID marked as a lobby
 static const SteamId kCallBase = 0x4942000000000000ULL;                     // our own call handles
 static inline SteamId PlayerId(int n) { return kUserBase + (SteamId)n; }
 static inline int PlayerOf(SteamId id) { SteamId d = id - kUserBase; return d >= 1 && d <= 4 ? (int)d : 0; }
-static inline SteamId Make(uint32_t lo, uint32_t hi) { return (SteamId)hi << 32 | lo; }
+static inline SteamId Make(uint32_t lo, uint32_t hi) { return MakeId(lo, hi); }
 
 // ------------------------------------------------------------ shared memory
 enum { kLobbies = 8, kData = 64, kMData = 64, kEvq = 256, kRing = 4 << 20, kMagic = 0x49425332 };
@@ -79,18 +78,6 @@ static void Post(int to, int id, const void* body, int size) {     // hub locked
     Queue& q = s_hub->q[to]; if (q.head - q.tail >= kEvq) return;
     Event& e = q.ev[q.head % kEvq]; e.id = id; e.size = size; memcpy(e.body, body, size); q.head++;
 }
-#pragma pack(push, 4)
-struct LobbyChatUpdate_t { SteamId lobby, changed, making; uint32_t state; uint32_t pad; };
-struct LobbyDataUpdate_t { SteamId lobby, member; uint8_t success; uint8_t pad[7]; };
-struct LobbyEnter_t { SteamId lobby; uint32_t perms; uint8_t locked; uint8_t pad[3]; uint32_t response; uint32_t pad2; };
-struct LobbyCreated_t { uint32_t result, pad; SteamId lobby; };
-struct LobbyMatchList_t { uint32_t count; };
-struct JoinRequested_t { SteamId lobby, from; };
-struct P2PRequest_t { SteamId remote; };
-struct P2PFail_t { SteamId remote; uint8_t err; uint8_t pad[7]; };
-struct P2PSessionState_t { uint8_t active, connecting, error, relay; int32_t queuedBytes, queuedPackets; uint32_t ip; uint16_t port; uint16_t pad; };
-#pragma pack(pop)
-enum { CB_JoinRequested = 333, CB_LobbyEnter = 504, CB_LobbyData = 505, CB_LobbyChat = 506, CB_LobbyMatchList = 510, CB_LobbyCreated = 513, CB_P2PRequest = 1202, CB_P2PFail = 1203 };
 
 static Lobby* FindLobby(SteamId id) { for (auto& l : s_hub->lobby) if (l.id && l.id == id) return &l; return nullptr; }
 static bool IsMember(const Lobby* l, SteamId who) { for (int i = 0; i < l->nMembers; i++) if (l->members[i] == who) return true; return false; }
@@ -122,6 +109,8 @@ static Pending s_pend[64]; static int s_nPend;
 static LONG s_callSeq;
 static SteamId NewCall() { return kCallBase | (SteamId)(uint32_t)InterlockedIncrement(&s_callSeq); }
 static void Result(SteamId h, const void* body, int size) { LocalLock(); if (s_nPend < 64) { s_pend[s_nPend].h = h; s_pend[s_nPend].size = size; memcpy(s_pend[s_nPend].body, body, size); s_nPend++; } LocalUnlock(); }
+SteamId NetNewCall() { return NewCall(); }
+void NetResult(SteamId h, const void* body, int size) { if (!s_csInit) { InitializeCriticalSection(&s_cs); s_csInit = true; } Result(h, body, size); }
 
 typedef void (TC* Run1_t)(void* self, void* param);
 typedef void (TC* Run3_t)(void* self, void* param, int ioFailure, uint32_t lo, uint32_t hi);
@@ -131,6 +120,7 @@ static void Fire(int id, void* body) {                  // every callback object
     for (int i = 0; i < n; i++) { void** vt = *(void***)list[i]; ((Run1_t)vt[1])(list[i], body); }
     NLOG("net: callback %d delivered to %d", id, n);
 }
+void NetFire(int id, void* body) { Fire(id, body); }
 
 typedef void (__cdecl* RegCb_t)(void*, int); typedef void (__cdecl* UnregCb_t)(void*);
 typedef void (__cdecl* RegCr_t)(void*, uint32_t, uint32_t); typedef void (__cdecl* UnregCr_t)(void*, uint32_t, uint32_t);
@@ -200,7 +190,6 @@ static void Drain() {                  // packets in the shared ring -> this cop
 }
 
 // ------------------------------------------------------------ ISteamNetworking005, answered locally
-struct Proxy { void** vt; void* real; };
 #ifdef DIAG
 // The game's own messages start with the session's 8-byte ID, then a type; dfdf 05 and 06 are its steady pings.
 static bool NetInteresting(const uint8_t* d, uint32_t n) {       // the first few of each kind, so the rare ones show
@@ -324,6 +313,7 @@ static int TC MM_NumMembers(Proxy*, uint32_t lo, uint32_t hi) { TRACE("MM_NumMem
 static SteamId* TC MM_Member(Proxy*, SteamId* ret, uint32_t lo, uint32_t hi, int i) { TRACE("MM_Member"); Lock(); Lobby* l = FindLobby(Make(lo, hi)); *ret = l && i >= 0 && i < l->nMembers ? l->members[i] : 0; Unlock(); return ret; }
 static char s_ret[8][4096]; static LONG s_retAt;    // returned strings stay valid for a while, as Steam's do
 static const char* Keep(const char* v) { char* b = s_ret[InterlockedIncrement(&s_retAt) & 7]; strncpy(b, v ? v : "", 4095); b[4095] = 0; return b; }
+const char* NetKeep(const char* v) { return Keep(v); }
 static const char* TC MM_GetData(Proxy*, uint32_t lo, uint32_t hi, const char* key) { TRACE("MM_GetData");
     const char* v = ""; Lock(); Lobby* lf = FindLobby(Make(lo, hi)); if (Lobby* l = lf) for (int i = 0; i < l->nData && key; i++) if (!strcmp(l->data[i].key, key)) v = l->data[i].val;
     if (!lf) NLOG("net: get lobby data from unknown lobby %llx", (unsigned long long)Make(lo, hi));
@@ -395,6 +385,7 @@ static void* Thunk(int k) {
         for (int i = 0; i < 128; i++) { uint8_t* t = s_thunks + i * 16; t[0] = 0x8b; t[1] = 0x49; t[2] = 0x04; t[3] = 0x8b; t[4] = 0x01; t[5] = 0xff; t[6] = 0xa0; *(int32_t*)(t + 7) = i * 4; } }
     return s_thunks + k * 16;
 }
+void* NetThunk(int k) { return Thunk(k); }
 #ifdef DIAG
 static bool s_testOffline;             // test builds: the game is told Steam is not signed in, as in Steam's offline mode
 void SplitNetTestOffline(bool on) { s_testOffline = on; Log("net: Steam %s", on ? "reported offline (test)" : "reported as it is"); }
@@ -423,10 +414,11 @@ static void* s_userVt[64]; static void* s_friendsVt[96];
 typedef void* (__cdecl* Acc_t)();
 static Acc_t o_MM, o_Net, o_User, o_Friends;
 static Proxy s_mm = { s_mmVt, nullptr }, s_net = { s_netVt, nullptr }, s_user = { s_userVt, nullptr }, s_friends = { s_friendsVt, nullptr };
-static void* __cdecl Hook_MM() { void* r = o_MM ? o_MM() : nullptr; if (!s_on) return r; s_mm.real = r; return &s_mm; }
-static void* __cdecl Hook_Net() { void* r = o_Net ? o_Net() : nullptr; if (!s_on) return r; s_net.real = r; return &s_net; }
-static void* __cdecl Hook_User() { void* r = o_User ? o_User() : nullptr; if ((!s_on && !s_testOffline) || !r) return r; s_user.real = r; return &s_user; }
-static void* __cdecl Hook_Friends() { void* r = o_Friends ? o_Friends() : nullptr; if (!s_on || !r) return r; s_friends.real = r; return &s_friends; }
+// Split screen answers first; otherwise online play (the mod's own network), unless the network setting is Steam.
+static void* __cdecl Hook_MM() { void* r = o_MM ? o_MM() : nullptr; if (!s_on) { void* o = OnlineProxy(0, r); return o ? o : r; } s_mm.real = r; return &s_mm; }
+static void* __cdecl Hook_Net() { void* r = o_Net ? o_Net() : nullptr; if (!s_on) { void* o = OnlineProxy(1, r); return o ? o : r; } s_net.real = r; return &s_net; }
+static void* __cdecl Hook_User() { void* r = o_User ? o_User() : nullptr; if (!s_on && !s_testOffline) { void* o = r ? OnlineProxy(2, r) : nullptr; return o ? o : r; } if (!r) return r; s_user.real = r; return &s_user; }
+static void* __cdecl Hook_Friends() { void* r = o_Friends ? o_Friends() : nullptr; if (!r) return r; if (!s_on) { void* o = OnlineProxy(3, r); return o ? o : r; } s_friends.real = r; return &s_friends; }
 
 // ------------------------------------------------------------ once per game loop (inside the game's SteamAPI_RunCallbacks)
 static void Housekeeping() {             // copies that stopped answering leave the lobbies
@@ -444,12 +436,14 @@ static void Housekeeping() {             // copies that stopped answering leave 
 }
 static void __cdecl Hook_RunCbs() {
     if (o_RunCbs) o_RunCbs();
-    if (!s_hub) return;
-    Housekeeping();
+    bool online = !s_on && OnlineActive();
+    if (online) OnlinePump();
+    if (!s_hub && !online) return;
+    if (s_hub) Housekeeping();
 #ifdef DIAG
     if (s_on) NetStats();
 #endif
-    if (!s_on) return;
+    if (!s_on && !online) return;
     // our own call results
     Pending done[16]; int nd = 0; void* who[16];
     LocalLock();
@@ -461,6 +455,7 @@ static void __cdecl Hook_RunCbs() {
     LocalUnlock();
     for (int i = 0; i < nd; i++) { void** vt = *(void***)who[i]; ((Run3_t)vt[0])(who[i], done[i].body, 0, (uint32_t)done[i].h, (uint32_t)(done[i].h >> 32)); NLOG("net: call result delivered"); }
     // callbacks other copies posted for this one
+    if (!s_hub || !s_on) return;
     Event evs[32]; int ne = 0;
     Lock(); Queue& q = s_hub->q[Me()]; while (q.tail != q.head && ne < 32) { evs[ne++] = q.ev[q.tail % kEvq]; q.tail++; } Unlock();
     for (int i = 0; i < ne; i++) Fire(evs[i].id, evs[i].body);

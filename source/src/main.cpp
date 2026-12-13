@@ -21,7 +21,7 @@ static void WriteF(const char* k, float v) { char b[32]; snprintf(b, sizeof b, "
 #define FIELDS(I, F) \
     I(FrameRate, frameRate, 30, 240) I(DepthOfField, dof, 0, 1) I(Vignette, vignette, 0, 1) I(ColorGrading, colorGrade, 0, 1) \
     I(Fog, fog, 0, 1) F(BloomStrength, bloomStrength, 0, 2) F(ShadowDistance, shadowDistance, .5f, 3) F(DrawDistance, drawDistance, .5f, 4) \
-    F(DetailDistance, lodDistance, .5f, 4) F(GrassDensity, grass, 0, 4) I(AnisotropicFiltering, anisotropy, 0, 16) I(ShowFrameRate, showFps, 0, 1) I(MorePads, morePads, 0, 1) I(ButtonIcons, buttonIcons, 0, 2) I(Supersampling, ssaa, 1, 4) I(BorderlessWindow, borderless, 0, 1) I(MenuKey, menuKey, 1, 254) F(ControllerSensitivity, padSens, 3, 12) I(GrassDistance, grassReach, 0, 3) I(GrassBrightness, grassBright, 20, 100) I(TAA, taa, 0, 1) I(ShadowQuality, shadowRes, 0, 1) I(SmokeAndDust, smoke, 0, 1) I(SplitTwoPlayers, splitLayout, 0, 1)
+    F(DetailDistance, lodDistance, .5f, 4) F(GrassDensity, grass, 0, 4) I(AnisotropicFiltering, anisotropy, 0, 16) I(ShowFrameRate, showFps, 0, 1) I(MorePads, morePads, 0, 1) I(ButtonIcons, buttonIcons, 0, 2) I(Supersampling, ssaa, 1, 4) I(BorderlessWindow, borderless, 0, 1) I(MenuKey, menuKey, 1, 254) F(ControllerSensitivity, padSens, 3, 12) I(GrassDistance, grassReach, 0, 3) I(GrassBrightness, grassBright, 20, 100) I(TAA, taa, 0, 1) I(NetworkMode, netMode, 0, 3) I(NetworkPort, netPort, 1024, 65000) I(ShadowQuality, shadowRes, 0, 1) I(SmokeAndDust, smoke, 0, 1) I(SplitTwoPlayers, splitLayout, 0, 1)
 static const int kSettingsVersion = 3;
 const char* ModDir() { return s_dir; }
 void LoadSettings() {
@@ -33,6 +33,7 @@ void LoadSettings() {
     FIELDS(I, F)
 #undef I
 #undef F
+    { char b[32]; GetPrivateProfileStringA(SEC, "PlayerKey", "0", b, sizeof b, s_ini); cfg.netKey = (uint32_t)strtoul(b, nullptr, 10); }   // online play without Steam
     if (cfg.ssaa == 3) cfg.ssaa = 2;
     if (cfg.grass > 1) { if (GetPrivateProfileIntA(SEC, "GrassDistance", -1, s_ini) == -1) cfg.grassReach = 1; cfg.grass = 1; }   // 3.3.5: Grass above 100 meant reach
     // Before 3.0 the draw and detail distances worked backwards, so values saved then mean the opposite now.
@@ -49,6 +50,7 @@ void SaveSettings() {
     FIELDS(I, F)
 #undef I
 #undef F
+    if (cfg.netKey) { char b[16]; snprintf(b, sizeof b, "%u", (unsigned)cfg.netKey); WritePrivateProfileStringA(SEC, "PlayerKey", b, s_ini); }
 }
 
 // ------------------------------------------------------------ DirectInput: pass-through, muted while the panel is open

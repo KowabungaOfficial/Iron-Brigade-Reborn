@@ -430,6 +430,8 @@ static void DiagPump() {
             else if (!strcmp(k, "smoke")) cfg.smoke = i; else if (!strcmp(k, "grade")) cfg.colorGrade = i; else if (!strcmp(k, "dof")) cfg.dof = i;
             else if (!strcmp(k, "shadow")) cfg.shadowDistance = v; else if (!strcmp(k, "draw")) cfg.drawDistance = v; else if (!strcmp(k, "lod")) cfg.lodDistance = v;
             Log("cmd cfg %s = %g", k, v); }
+        else if (!strcmp(op, "online")) { extern void OnlineTest(const char*); OnlineTest(line); }
+        else if (!strcmp(op, "spawnloose")) { extern bool SplitSpawnLoose(int, int, int); int pl = 2, w = 1280, h = 720; sscanf(line, "%*s %d %d %d", &pl, &w, &h); SplitSpawnLoose(pl, w, h); }
         else if (!strcmp(op, "frame")) { extern void OverlayTraceFrame(); OverlayTraceFrame(); }
         else if (!strcmp(op, "audio")) { extern void AudioSessionsLog(); AudioSessionsLog(); }
         else if (!strcmp(op, "grassdim")) { float k = 1; sscanf(line, "%*s %f", &k); cfg.grassBright = (int)(k * 100 + .5f); Log("cmd grass brightness %d%%", cfg.grassBright); }

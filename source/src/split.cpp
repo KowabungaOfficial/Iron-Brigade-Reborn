@@ -156,6 +156,22 @@ bool SplitStart(int n, int w, int h) {
     ResumeThread(pi.hThread); CloseHandle(pi.hThread); s_proc[n] = pi.hProcess;
     Log("Player %d's copy of the game started (%dx%d, save in %s)", n, w, h, dir); return true;
 }
+#ifdef DIAG
+// test builds: another player's copy with no split-screen link (its own save, a window), to test online play on one PC
+bool SplitSpawnLoose(int n, int w, int h) {
+    if (SplitGuest() || n < 2 || n > 4) return false;
+    if (!s_job) { s_job = CreateJobObjectA(nullptr, nullptr); JOBOBJECT_EXTENDED_LIMIT_INFORMATION li = {}; li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (s_job) SetInformationJobObject(s_job, JobObjectExtendedLimitInformation, &li, sizeof li); }
+    char dir[MAX_PATH]; SaveDir(n, dir, sizeof dir); char game[MAX_PATH]; snprintf(game, sizeof game, "%s\\Doublefine\\IronBrigade", dir); MakeDirs(game); FirstSave(n, dir);
+    char exe[MAX_PATH]; GetModuleFileNameA(nullptr, exe, sizeof exe); char cmd[MAX_PATH * 2]; snprintf(cmd, sizeof cmd, "\"%s\" -window -width %d -height %d -ibrplayer %d", exe, w, h, n);
+    char* env = EnvFor(dir); STARTUPINFOA si = { sizeof si }; si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_SHOWNOACTIVATE; PROCESS_INFORMATION pi = {};
+    char cwd[MAX_PATH]; strncpy(cwd, exe, sizeof cwd); if (char* s = strrchr(cwd, '\\')) *s = 0;
+    BOOL ok = CreateProcessA(exe, cmd, nullptr, nullptr, FALSE, CREATE_SUSPENDED, env, cwd, &si, &pi); free(env);
+    if (!ok) { Log("Test copy %d could not start (error %lu)", n, GetLastError()); return false; }
+    if (s_job) AssignProcessToJobObject(s_job, pi.hProcess);
+    ResumeThread(pi.hThread); CloseHandle(pi.hThread); s_proc[n] = pi.hProcess; Log("Test copy %d started without a split link", n); return true;
+}
+#endif
 void SplitTiles(int players, int layout, int w, int h, RECT* t);
 // Start split screen for this many players: the link, the other copies (each the size of its part of the screen), the
 // view that shows them all, and player 1's own picture at the size of its part.
@@ -268,7 +284,7 @@ void InstallSplit(HMODULE exe) {
     HookImport(exe, "msvcr90.dll", "_dupenv_s", (void*)Hook_dupenv, (void**)&o_dupenv);
 #endif
     if (!ok) Log("Split screen: some of the game's calls could not be hooked");
-    InstallSplitNet(exe);
+    InstallSplitNet(exe); { extern void InstallOnline(); InstallOnline(); }
     if (SplitGuest()) { Log("This copy is player %d's", g_player); if (s_token && SplitNetOpen(s_token, false)) SplitNetEnable(true);
         SplitIn* in = SplitNetInput(g_player); bool kbm = in && in->kind == 1; PadKeepConnected(!kbm);
         Log("Player %d plays with %s", g_player, kbm ? "the keyboard and mouse" : "a controller"); }

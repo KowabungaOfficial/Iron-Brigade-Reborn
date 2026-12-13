@@ -293,6 +293,7 @@ static void DrawPanel() {
           Tip("Original: each kind of grass stops at its own short distance. Far, Very far and Maximum draw all grass out to that distance around you. Maximum costs the most frame rate."); }
         if (ImGui::SliderInt("Grass brightness", &cfg.grassBright, 20, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) s_dirty = true;
         Tip("The game lights its grass without shadows, so on sunny maps it is far brighter than the ground it grows from (and with Grass distance whole islands glow). 100% is the game's own brightness.");
+        { extern void OnlinePanel(); ImGui::Separator(); OnlinePanel(); }
         ImGui::SeparatorText("Controllers");
         if (ImGui::SliderFloat("Controller sensitivity", &cfg.padSens, 3, 12, "%.1f", ImGuiSliderFlags_AlwaysClamp)) s_dirty = true;
         ImGui::SameLine(); if (ImGui::SmallButton("Default##pad")) { cfg.padSens = 8.5f; s_dirty = true; }
