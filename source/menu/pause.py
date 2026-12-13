@@ -1,7 +1,8 @@
-# The title screen's main menu gets "Split screen" below Start Game, and while split screen is on the game's Help &
-# Options list (in its menu on the ship and in its pause menu) gets "End split screen" before Back. Written in Python
-# syntax and compiled to ActionScript 1 bytecode by build_pause.py. The items call the mod through the game's own
-# profile.SetFOV command (id 50), and profile.GetFOV(50) says whether split screen is on.
+# The title screen's main menu gets "Split screen" below Start Game and loses the game's "Exit to title screen" (it is
+# the title screen already), and while split screen is on the game's Help & Options list (in its menu on the ship and
+# in its pause menu) gets "End split screen" before Back. Written in Python syntax and compiled to ActionScript 1
+# bytecode by build_pause.py. The items call the mod through the game's own profile.SetFOV command (id 50), and
+# profile.GetFOV(50) says whether split screen is on.
 P = _global.DFScreens.Options.prototype
 P.gp_SetupInitialValues = P.SetupInitialValues
 P.gp_OnSelect = P.OnSelect
@@ -28,6 +29,11 @@ M.gp_OnSelect = M.OnSelect
 def SetupOptions():
     this.gp_SetupOptions()
     if this.m_bIntro:
+        # the game lists Exit to Title Screen on the title screen's own menu too (second to last, before Exit Game)
+        n = this.m_aOptionActions.length - 2
+        if this.m_aOptionActions[n] == _global.DFScreens.PauseMenu.kEXIT:
+            this.m_aOptionNames.splice(n, 1)
+            this.m_aOptionActions.splice(n, 1)
         if _global.RunGameCommand("profile.GetFOV(50)") < 0.5:
             this.m_aOptionNames.splice(1, 0, "SPLIT SCREEN")
             this.m_aOptionActions.splice(1, 0, 900)

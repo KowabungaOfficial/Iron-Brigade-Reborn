@@ -278,7 +278,9 @@ void SplitJoinDraw(float w, float h) {
     float yl = y0 + ch + 50 * u;
     text(26 * u, ImVec2(cx, yl), kText, cfg.splitLayout ? "Two players: side by side" : "Two players: one above the other", .5f);
     text(20 * u, ImVec2(cx, yl + 38 * u), kDim, "Y or TAB to change", .5f);
-    if (s_note[0]) text(26 * u, ImVec2(cx, yl + 90 * u), IM_COL32(255, 120, 90, 255), s_note, .5f);
+    text(22 * u, ImVec2(cx, yl + 86 * u), kText, "Saves: player 1 plays on the game's own save, in %APPDATA%\\Doublefine\\IronBrigade.", .5f);
+    text(22 * u, ImVec2(cx, yl + 116 * u), kText, "Players 2 to 4 each have their own, in %APPDATA%\\Doublefine\\IronBrigade Reborn\\Player 2 (3, 4), first copied from player 1's.", .5f);
+    if (s_note[0]) text(26 * u, ImVec2(cx, yl + 160 * u), IM_COL32(255, 120, 90, 255), s_note, .5f);
     text(26 * u, ImVec2(cx, h * .84f), kGold, s_nSeats >= 2 ? "START or SPACE: play        A or ENTER: join        B or ESC: leave" : "A or ENTER: join        B or ESC: back", .5f);
     ImGui::End();
 }

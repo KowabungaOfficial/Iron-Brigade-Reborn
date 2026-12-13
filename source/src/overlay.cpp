@@ -269,7 +269,7 @@ static void DrawPanel() {
         Native("Bloom", 0x15c, "Glow around bright areas."); Mult("Bloom strength", &cfg.bloomStrength, 0, 2, "100% is the original strength.");
         Check("Fog", &cfg.fog, "Distance and height fog. Turning it off can show the edge of the world.");
         Check("Smoke and dust", &cfg.smoke, "Smoke and dust clouds: smoke over fires, dust kicked up by the trench and by explosions. Fire, sparks and flashes stay.");
-        ImGui::TextDisabled("This game has no motion blur or chromatic aberration.");
+        ImGui::TextDisabled("This game has no motion blur, chromatic aberration or lens flares.");
 
         ImGui::SeparatorText("Edges and textures");
         Native("FXAA", 0x15b, "Smooths jagged edges, slightly softens the image. Less needed at 4K.");

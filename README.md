@@ -95,6 +95,9 @@ Help & Options > Settings & Controls
 | Graphics Options | Frame rate, frame rate counter, supersampling, texture filter, shadow quality, shadow distance, draw distance, object detail, grass, grass distance, grass brightness |
 | Graphics Options > More Options | Fog, smoke and dust, bloom strength, depth of field, vignette, color grading, button icons, more pads, presets (Clean Image, Original Look, Highest Quality) |
 
+The game has no motion blur, chromatic aberration or lens flares to switch off. (The glow around muzzle flashes, fires
+and mech engines is part of those effects; Bloom has its own switch and strength.)
+
 Upload Error Reports is hidden to make room on Settings & Controls. The network setting for online co-op is in the
 F10 panel, under Online.
 
@@ -162,9 +165,9 @@ Two to four players on one PC, in the game's own co-op.
    the screen split: one above the other for two players (**Y** or **Tab** on the join screen switches to side by
    side), quarters for three or four.
 
-Every player has their own part of the screen, their own menus and their own HUD. To stop, go to **Help & Options >
-End Split Screen** (it is there only while split screen is on) and press Start or Space; player 1 goes back to the
-title screen's main menu alone.
+The join screen also says where each player's progress is saved. Every player has their own part of the screen,
+their own menus and their own HUD. To stop, go to **Help & Options > End Split Screen** (it is there only while split
+screen is on) and press Start or Space; player 1 goes back to the title screen's main menu alone.
 
 - **How it works:** Iron Brigade only plays co-op over the network, so each extra player gets a copy of the game of
   their own, started by player 1's and hidden behind it. The copies play co-op with each other through a link inside
@@ -289,6 +292,8 @@ Changelog
 - New: Shadow Quality on the Graphics Options page. High draws the sun's shadows on a shadow map twice as fine as the game's (2432 instead of 1216 texels across, for each of its two cascades), which shows most in distant shadows. It takes effect when the game next starts. Highest Quality sets High.
 - New: Smoke and Dust on the More Options page, next to Fog. Off hides the smoke and dust clouds (smoke over fires and in the sky, dust kicked up by the trench and explosions); fire, sparks, flashes and the Tubes' electricity stay.
 - The Graphics Options page has twelve rows and More Options eleven, to make room.
+- The title screen's main menu no longer lists Exit to Title Screen (it is the title screen); the pause menu in game keeps it.
+- The split screen join screen says where each player's progress is saved: player 1 on the game's own save, players 2 to 4 in `%APPDATA%\Doublefine\IronBrigade Reborn\Player 2` (3, 4).
 - (3.3.7 was not released on its own; its changes are the ones above.)
 
 **3.3.6**

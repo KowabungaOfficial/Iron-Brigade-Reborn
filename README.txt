@@ -35,7 +35,9 @@ Help & Options > Settings & Controls
   depth of field, vignette, color grading, button icons, more pads on/off,
   and three one-click presets.
 - Dragging a slider all the way to the right gives its maximum.
-Motion blur and chromatic aberration are not in this game.
+Motion blur, chromatic aberration and lens flares are not in this game
+(the glow around muzzle flashes, fires and engines is part of those
+effects, and Bloom has its own switch and strength).
 
 BORDERLESS WINDOW
 - The game fills the screen without a frame, so switching to other
