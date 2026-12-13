@@ -423,6 +423,7 @@ static void DiagPump() {
         else if (!strcmp(op, "split")) { extern void SplitTestBegin(int, int); int n = 2, lay = 0, kb = 1; sscanf(line, "%*s %d %d %d", &n, &lay, &kb); cfg.splitLayout = lay; SplitTestBegin(n, kb); }
         else if (!strcmp(op, "lag")) { extern void SplitNetTestLag(DWORD); unsigned ms = 0; sscanf(line, "%*s %u", &ms); SplitNetTestLag(ms); }
         else if (!strcmp(op, "keep")) { extern void SplitNetTestKeep(bool); int on = 1; sscanf(line, "%*s %d", &on); SplitNetTestKeep(on != 0); }
+        else if (!strcmp(op, "offline")) { extern void SplitNetTestOffline(bool); int on = 1; sscanf(line, "%*s %d", &on); SplitNetTestOffline(on != 0); }
         else if (!strcmp(op, "exit")) { Log("cmd exit"); TerminateProcess(GetCurrentProcess(), 0); }
         else if (!strcmp(op, "where")) { extern int GameWorld(); Log("cmd where: world %d", GameWorld()); }
         else if (!strcmp(op, "testpad")) { extern void SplitTestPad(int, WORD, DWORD); int id = 7; unsigned b = 0x1000, ms = 200; sscanf(line, "%*s %d %x %u", &id, &b, &ms); SplitTestPad(-id, (WORD)b, ms); Log("cmd test pad %d buttons %04x", id, b); }

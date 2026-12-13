@@ -138,8 +138,9 @@ End Split Screen** and press Start or Space; player 1 goes back to the title scr
 
 - **How it works:** Iron Brigade only plays co-op over the network, so each extra player gets a copy of the game of
   their own, started by player 1's and hidden behind it. The copies play co-op with each other through a link inside
-  the mod, on this PC only: no internet, no Steam lobby, no second Steam account. Player 1's copy reads every
-  controller, keyboard and mouse and passes each player's own on to their copy.
+  the mod, on this PC only: no internet, no Steam lobby, no second Steam account. It works with Steam in offline
+  mode too (Steam itself still has to be running, as for any Steam game). Player 1's copy reads every controller,
+  keyboard and mouse and passes each player's own on to their copy.
 - **Progress:** each extra player keeps their own save in `%APPDATA%\Doublefine\IronBrigade Reborn\Player 2` (3, 4).
   The first time, it starts as a copy of player 1's progress.
 - **The tutorial:** the game lets nobody into co-op before finishing it, so player 1's save needs to be past the
@@ -199,7 +200,7 @@ Changelog
 -------
 
 **3.4.0**
-- New: split screen for 2 to 4 players on one PC, from Help & Options > Split Screen on the ship. Each player joins with A on their own controller, or Enter on the keyboard to play with the keyboard and mouse; the screen splits one above the other or side by side for two players, in quarters for three or four. Every player has their own view, menus, HUD and progress. Each extra player plays in a copy of the game of their own, joined to player 1's co-op game through a link inside the mod (no internet or Steam lobby needed). Cutscenes and videos show over the whole screen. Sound comes from player 1's copy. End it from Help & Options > End Split Screen.
+- New: split screen for 2 to 4 players on one PC, from Help & Options > Split Screen on the ship. Each player joins with A on their own controller, or Enter on the keyboard to play with the keyboard and mouse; the screen splits one above the other or side by side for two players, in quarters for three or four. Every player has their own view, menus, HUD and progress. Each extra player plays in a copy of the game of their own, joined to player 1's co-op game through a link inside the mod (no internet or Steam lobby needed). Works with Steam in offline mode. Cutscenes and videos show over the whole screen. Sound comes from player 1's copy. End it from Help & Options > End Split Screen.
 - Fixed: at a wide FOV the reticle's spot depended on the shape of the screen. Every player's game works out every player's aim through it, so players with differently shaped pictures (split screen, or a wide screen online) could fall out of step in co-op. The spot now depends on the FOV only, as on a 16:9 screen.
 - Fixed: dragging a slider with the mouse all the way to the right stopped at 97% of its range (389 of 400, 292 of 300, 97 of 100). The game moved the handle up to 223 units but read its position as if the bar were 230 long; both now use the same length, so the right end is the maximum. This fixes every slider in the options, the game's own (FOV, sensitivity, brightness, volume) included.
 - New: Shadow Quality on the Graphics Options page. High draws the sun's shadows on a shadow map twice as fine as the game's (2432 instead of 1216 texels across, for each of its two cascades), which shows most in distant shadows. It takes effect when the game next starts. Highest Quality sets High.

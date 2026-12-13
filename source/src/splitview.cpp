@@ -114,6 +114,42 @@ bool SplitViewHostSize(unsigned* w, unsigned* h) {
     *w = t[1].right - t[1].left; *h = t[1].bottom - t[1].top; return *w > 0 && *h > 0;
 }
 
+// ------------------------------------------------------------ player 1's cameras (September build)
+// The game gives its cameras the size of the window they draw in and works out the picture's shape from that. Player
+// 1's window stays the size of the whole screen while split screen shows player 1 in a part of it, so player 1's
+// picture came out stretched (twice as wide with two players one above the other). While the split is on, a camera
+// the size of the whole screen is given the size of player 1's part, and the whole screen again while a cutscene
+// fills the screen.
+static volatile LONG s_tileW, s_tileH, s_fullW, s_fullH;     // player 1's part, and the whole screen (the pump sets them)
+extern "C" void __cdecl FixCameraSize(uint8_t* cam) {
+    if (!cam) return;
+    uint32_t* wh = (uint32_t*)(cam + 0x84);
+#ifdef DIAG
+    { static uint8_t* sc[48]; static uint32_t sw[48], sh[48]; static int n; int i = 0;
+      for (; i < n; i++) if (sc[i] == cam && sw[i] == wh[0] && sh[i] == wh[1]) break;
+      if (i == n && n < 48) { sc[n] = cam; sw[n] = wh[0]; sh[n] = wh[1]; n++; Log("Camera %p: %ux%u", cam, wh[0], wh[1]); } }
+#endif
+    uint32_t fw = (uint32_t)s_fullW, fh = (uint32_t)s_fullH, tw = (uint32_t)s_tileW, th = (uint32_t)s_tileH;
+    if (!s_viewOn || !fw || !fh || !tw || !th || (fw == tw && fh == th)) return;    // (when the split ends the game resizes them itself)
+    bool split = SplitNetMode() != 2;
+    uint32_t fromW = split ? fw : tw, fromH = split ? fh : th;
+    if (wh[0] != fromW || wh[1] != fromH) return;
+    wh[0] = split ? tw : fw; wh[1] = split ? th : fh; *(int32_t*)(cam + 0x510) = -1; *(int32_t*)(cam + 0x514) = -1;
+#ifdef DIAG
+    static int c; if (c++ < 20) Log("Camera %p: %ux%u -> %ux%u", cam, fromW, fromH, wh[0], wh[1]);
+#endif
+}
+// "mov esi,[ebx+510h]" in the camera update, just before it checks whether the camera changed: ebx = the camera.
+extern "C" __attribute__((naked)) void Stub_CameraUpdate() { __asm__(
+    "pushad\n push ebx\n call _FixCameraSize\n add esp, 4\n popad\n mov esi, dword ptr [ebx+0x510]\n ret\n"); }
+static void UpdateCameraSizes() {        // main thread, player 1's copy, while split screen is on
+    HWND host = SplitGameWindow(); MONITORINFO mi = { sizeof mi }; RECT c;
+    if (!host || !GetMonitorInfoA(MonitorFromWindow(host, MONITOR_DEFAULTTONEAREST), &mi) || !GetClientRect(host, &c)) return;
+    int w = mi.rcMonitor.right - mi.rcMonitor.left, h = mi.rcMonitor.bottom - mi.rcMonitor.top; RECT t[5]; SplitTiles(s_players, s_layout, w, h, t);
+    InterlockedExchange(&s_fullW, c.right - c.left); InterlockedExchange(&s_fullH, c.bottom - c.top);       // the window's size, which the cameras get
+    InterlockedExchange(&s_tileW, t[1].right - t[1].left); InterlockedExchange(&s_tileH, t[1].bottom - t[1].top);
+}
+
 // ------------------------------------------------------------ videos and cutscenes (player 1's copy)
 static volatile LONG s_video;            // full-screen videos open
 typedef void* (WINAPI* BinkOpen_t)(const char*, unsigned); typedef void (WINAPI* BinkClose_t)(void*);
@@ -170,6 +206,7 @@ void SplitViewPump() {                   // main thread, player 1's copy
     if (!SplitGuest()) CutsceneDiag();
 #endif
     if (SplitGuest() || !s_viewOn) return;
+    UpdateCameraSizes();
     LONG want = s_video > 0 ? 1 : CutscenePlaying() && InMission() ? 2 : 0;
     LONG was = SplitNetMode();
     // A cutscene is drawn at the screen's full size. (This used to break the co-op game, "game state authentication
@@ -227,7 +264,11 @@ void InstallSplitView(HMODULE exe) {
     if (SplitGuest()) return;
     HookImport(exe, "binkw32.dll", "_BinkOpen@8", (void*)Hook_BinkOpen, (void**)&o_BinkOpen);
     HookImport(exe, "binkw32.dll", "_BinkClose@4", (void*)Hook_BinkClose, (void**)&o_BinkClose);
-    if (g_build != 9) return;          // the five places the September build starts a full-screen video
+    if (g_build != 9) return;
+    { uint8_t* p = (uint8_t*)(0x734da1 + g_delta); static const uint8_t was[] = { 0x8b, 0xb3, 0x10, 0x05, 0x00, 0x00 };
+      uint8_t code[6] = { 0xe8, 0, 0, 0, 0, 0x90 }; *(int32_t*)(code + 1) = (int32_t)((uintptr_t)Stub_CameraUpdate - (uintptr_t)(p + 5));
+      if (memcmp(p, was, 6) || !PokeBytes((uintptr_t)p, code, 6)) Log("Split screen: player 1's camera shape could not be fixed (code does not match)"); }
+    // the five places the September build starts a full-screen video
     static const uintptr_t kCalls[] = { 0x40314f, 0x4031b4, 0x40321e, 0x5c637d, 0x84d25e }; int n = 0;
     for (uintptr_t c : kCalls) { uint8_t* p = (uint8_t*)(c + g_delta);
         if (p[0] != 0xe8 || (uintptr_t)(p + 5 + *(int32_t*)(p + 1)) != 0x5c58d0 + g_delta) continue;

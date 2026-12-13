@@ -395,7 +395,21 @@ static void* Thunk(int k) {
         for (int i = 0; i < 128; i++) { uint8_t* t = s_thunks + i * 16; t[0] = 0x8b; t[1] = 0x49; t[2] = 0x04; t[3] = 0x8b; t[4] = 0x01; t[5] = 0xff; t[6] = 0xa0; *(int32_t*)(t + 7) = i * 4; } }
     return s_thunks + k * 16;
 }
-static SteamId* TC User_SteamId(Proxy*, SteamId* ret) { TRACE("User_SteamId"); *ret = MyId(); return ret; }
+#ifdef DIAG
+static bool s_testOffline;             // test builds: the game is told Steam is not signed in, as in Steam's offline mode
+void SplitNetTestOffline(bool on) { s_testOffline = on; Log("net: Steam %s", on ? "reported offline (test)" : "reported as it is"); }
+#else
+static const bool s_testOffline = false;
+#endif
+static SteamId* TC User_SteamId(Proxy* p, SteamId* ret) { TRACE("User_SteamId");
+    if (!s_on) { void** vt = *(void***)p->real; return ((SteamId*(TC*)(void*, SteamId*))vt[2])(p->real, ret); }
+    *ret = MyId(); return ret;
+}
+// "Signed in to Steam?" Split screen never goes online, so it works the same when Steam is offline.
+static bool TC User_LoggedOn(Proxy* p) { TRACE("User_LoggedOn");
+    if (s_on) return true; if (s_testOffline) return false;
+    void** vt = *(void***)p->real; return ((bool(TC*)(void*))vt[1])(p->real);
+}
 static const char* TC Friends_MyName(Proxy* p) { TRACE("Friends_MyName"); if (Me() == 1) { void** vt = *(void***)p->real; return ((const char*(TC*)(void*))vt[0])(p->real); } return Keep(s_hub->name[Me()]); }
 static int TC Friends_Relation(Proxy* p, uint32_t lo, uint32_t hi) { TRACE("Friends_Relation"); if (PlayerOf(Make(lo, hi))) return 3; void** vt = *(void***)p->real; return ((int(TC*)(void*, uint32_t, uint32_t))vt[5])(p->real, lo, hi); }
 static int TC Friends_State(Proxy* p, uint32_t lo, uint32_t hi) { TRACE("Friends_State"); if (PlayerOf(Make(lo, hi))) return 1; void** vt = *(void***)p->real; return ((int(TC*)(void*, uint32_t, uint32_t))vt[6])(p->real, lo, hi); }
@@ -411,7 +425,7 @@ static Acc_t o_MM, o_Net, o_User, o_Friends;
 static Proxy s_mm = { s_mmVt, nullptr }, s_net = { s_netVt, nullptr }, s_user = { s_userVt, nullptr }, s_friends = { s_friendsVt, nullptr };
 static void* __cdecl Hook_MM() { void* r = o_MM ? o_MM() : nullptr; if (!s_on) return r; s_mm.real = r; return &s_mm; }
 static void* __cdecl Hook_Net() { void* r = o_Net ? o_Net() : nullptr; if (!s_on) return r; s_net.real = r; return &s_net; }
-static void* __cdecl Hook_User() { void* r = o_User ? o_User() : nullptr; if (!s_on || !r) return r; s_user.real = r; return &s_user; }
+static void* __cdecl Hook_User() { void* r = o_User ? o_User() : nullptr; if ((!s_on && !s_testOffline) || !r) return r; s_user.real = r; return &s_user; }
 static void* __cdecl Hook_Friends() { void* r = o_Friends ? o_Friends() : nullptr; if (!s_on || !r) return r; s_friends.real = r; return &s_friends; }
 
 // ------------------------------------------------------------ once per game loop (inside the game's SteamAPI_RunCallbacks)
@@ -482,7 +496,7 @@ void InstallSplitNet(HMODULE exe) {
     // Net_Zero0 is right only for calls without arguments; the socket calls (8-21) are never used by the game.
     for (int i = 0; i < 64; i++) s_userVt[i] = Thunk(i);
     for (int i = 0; i < 96; i++) s_friendsVt[i] = Thunk(i);
-    s_userVt[2] = (void*)User_SteamId;
+    s_userVt[1] = (void*)User_LoggedOn; s_userVt[2] = (void*)User_SteamId;
     s_friendsVt[0] = (void*)Friends_MyName; s_friendsVt[5] = (void*)Friends_Relation; s_friendsVt[6] = (void*)Friends_State; s_friendsVt[7] = (void*)Friends_Name;
     bool ok = HookImport(exe, "steam_api.dll", "SteamMatchmaking", (void*)Hook_MM, (void**)&o_MM)
             & HookImport(exe, "steam_api.dll", "SteamNetworking", (void*)Hook_Net, (void**)&o_Net)

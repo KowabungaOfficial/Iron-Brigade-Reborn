@@ -97,7 +97,8 @@ SPLIT SCREEN (2 TO 4 PLAYERS ON ONE PC)
 - To stop: Help & Options > END SPLIT SCREEN, then Start or Space.
 - Each extra player plays in a copy of the game of their own, hidden behind
   player 1's and joined to player 1's co-op game through a link inside the
-  mod. No internet, Steam lobby or second account is needed.
+  mod. No internet, Steam lobby or second account is needed, and it works
+  with Steam in offline mode (Steam itself still has to be running).
 - Each extra player keeps their own progress, in
   %APPDATA%\Doublefine\IronBrigade Reborn\Player 2 (3, 4). The first time
   it starts as a copy of player 1's.
