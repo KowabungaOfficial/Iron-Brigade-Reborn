@@ -1,4 +1,4 @@
-IRON BRIGADE REBORN 3.3.7
+IRON BRIGADE REBORN 3.4.0
 =========================
 
 INSTALL
@@ -85,6 +85,31 @@ GRASS DISTANCE
 - Further grass costs frame rate. In testing at 4K with 4X supersampling,
   120 fps became about 105 on VERY FAR and about 67 on MAXIMUM.
 
+SPLIT SCREEN (2 TO 4 PLAYERS ON ONE PC)
+1. On the ship, open the main menu and go to
+   Help & Options > SPLIT SCREEN.
+2. Each player presses A on their controller, or Enter on the keyboard to
+   play with the keyboard and mouse. The first to join is player 1.
+   B or Esc leaves again. Y or Tab: two players one above the other, or
+   side by side. Three or four players get quarters.
+3. Start or Space starts. The game goes back to the title screen for a
+   moment and comes back split.
+- To stop: Help & Options > END SPLIT SCREEN, then Start or Space.
+- Each extra player plays in a copy of the game of their own, hidden behind
+  player 1's and joined to player 1's co-op game through a link inside the
+  mod. No internet, Steam lobby or second account is needed.
+- Each extra player keeps their own progress, in
+  %APPDATA%\Doublefine\IronBrigade Reborn\Player 2 (3, 4). The first time
+  it starts as a copy of player 1's.
+- The game only allows co-op after the tutorial: player 1's save needs to
+  be past it.
+- Cutscenes and videos show over the whole screen. With two players one
+  above the other, a cutscene in a mission is screen-wide and half as tall.
+- Sound comes from player 1's copy only.
+- The other copies use player 1's settings with supersampling at most 2X.
+  Every player is a whole copy of the game: four players at 4K need a
+  strong PC, and lower supersampling helps most.
+
 FIRST LAUNCH
 - Display Settings > Resolution: pick 3840x2160 with the highest Hz listed.
   At 60 Hz you can only see 60 frames, whatever the game runs at.
@@ -129,7 +154,8 @@ own Steam check is untouched.
 
 ONLINE CO-OP
 Everyone must use this mod at the same frame rate, or set it to 30.
-Otherwise the games will go out of step. Co-op has not been tested.
+Otherwise the games will go out of step. Online co-op has not been
+tested; split screen co-op has.
 
 IF SOMETHING GOES WRONG
 - Below your chosen rate at 4K: set grass distance to ORIGINAL or FAR,

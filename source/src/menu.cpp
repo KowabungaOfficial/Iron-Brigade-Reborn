@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "menu_data.h"
+#include "pause_data.h"
 
 // ------------------------------------------------------------ values: profile.GetFOV(id) / profile.SetFOV(value, id)
 static int   (__cdecl *l_gettop)(void*);
@@ -19,7 +20,7 @@ void ApplyPreset(int n) {
     if (n == 1) { cfg.dof = cfg.vignette = 0; return; }
     if (n == 3) { cfg.drawDistance = 2; cfg.lodDistance = 2; cfg.shadowDistance = 2; cfg.grass = 1; cfg.grassReach = 3; cfg.shadowRes = 1; cfg.anisotropy = 16; return; }
     if (n != 4) d.padSens = cfg.padSens;           // presets leave the controller alone; Restore Defaults resets it
-    d.frameRate = cfg.frameRate; d.menuKey = cfg.menuKey; d.showFps = cfg.showFps; d.morePads = cfg.morePads; d.buttonIcons = cfg.buttonIcons; d.borderless = cfg.borderless;
+    d.frameRate = cfg.frameRate; d.menuKey = cfg.menuKey; d.showFps = cfg.showFps; d.morePads = cfg.morePads; d.buttonIcons = cfg.buttonIcons; d.borderless = cfg.borderless; d.splitLayout = cfg.splitLayout;
     if (n == 2) { d.dof = d.vignette = 1; d.anisotropy = 0; }
     cfg = d;
 }
@@ -37,6 +38,7 @@ static float GetValue(int id) {
     case 18: return DisplayBorderless() ? 1.0f : 0.0f;
     case 19: return cfg.padSens;
     case 30: return cfg.frameRate != g_activeRate ? 1.0f : 0.0f;
+    case 50: return SplitRunning() ? 1.0f : 0.0f;
     } return 0;
 }
 static float Clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -61,6 +63,7 @@ static void SetValue(int id, float v) {
     case 19: cfg.padSens = Clamp(v, 3, 12); break;
     case 40: ApplyPreset(i); SaveSettings(); break;
     case 41: SaveSettings(); break;
+    case 50: SplitMenuPressed(); break;
     }
 }
 #ifdef BENCH
@@ -139,7 +142,29 @@ static bool BuildMenu(const char* src) {
     free(o.b); free(b); Log(ok ? "Native option pages added" : "Native option pages could not be added: use F10 instead"); g_nativeMenu = ok; return ok;
 }
 bool g_nativeMenu = false;
-static bool IsOptions(const char* p) { size_t n = p ? strlen(p) : 0; const char* want = "options\\opt\\options.gfx"; size_t k = strlen(want); if (n < k) return false; p += n - k; for (; *want; want++, p++) { char c = *p == '/' ? '\\' : (char)(*p | ((*p >= 'A' && *p <= 'Z') ? 32 : 0)); if (c != *want) return false; } return true; }
+static bool EndsWith(const char* p, const char* want) { size_t n = p ? strlen(p) : 0; size_t k = strlen(want); if (n < k) return false; p += n - k; for (; *want; want++, p++) { char c = *p == '/' ? '\\' : (char)(*p | ((*p >= 'A' && *p <= 'Z') ? 32 : 0)); if (c != *want) return false; } return true; }
+static bool IsOptions(const char* p) { return EndsWith(p, "options\\opt\\options.gfx"); }
+// Split screen: the game's Help & Options list (PauseMenu.gfx) gets a "Split screen" item, in player 1's copy only.
+static char s_pause[MAX_PATH];
+static bool BuildPause() {
+    char path[MAX_PATH * 2]; GetModuleFileNameA(nullptr, path, MAX_PATH); if (char* c = strrchr(path, '\\')) strcpy(c + 1, "Data\\UI\\PauseMenu\\Opt\\PauseMenu.gfx");
+    FILE* f = fopen(path, "rb"); if (!f) return false;
+    fseek(f, 0, SEEK_END); size_t n = ftell(f); fseek(f, 0, SEEK_SET); uint8_t* in = (uint8_t*)malloc(n + 1); n = fread(in, 1, n, f); fclose(f);
+    size_t full = n > 8 ? U32(in + 4) : 0; if (full < 64 || full > (16u << 20)) { free(in); return false; }
+    size_t cap = full + 65536, body = 0; uint8_t* b = (uint8_t*)malloc(cap); bool ok = false;
+    if (!memcmp(in, "CFX", 3)) ok = (body = Inflate(in + 8, n - 8, b, cap)) > 64; else if (!memcmp(in, "GFX", 3) && n - 8 <= cap) { memcpy(b, in + 8, body = n - 8); ok = true; }
+    uint8_t ver = in[3]; free(in); uint32_t sum = ok ? Fnv(b, body) : 0;
+    if (!ok || sum != PAUSE_SUM) { Log("Main menu is a version I do not know (%08x): no Split Screen item", (unsigned)sum); free(b); return false; }
+    Out o = { (uint8_t*)malloc(body + sizeof kPauseScript + 64), 0 }; size_t hdr = (5 + 4 * (b[0] >> 3) + 7) / 8 + 4; int done = 0;
+    o.put("GFX", 3); o.put(&ver, 1); o.u32(0); o.put(b, hdr); Tag t;
+    for (size_t p = hdr; p < body && Next(b, body, p, t); p = t.data + t.len) {
+        o.put(b + t.at, t.data + t.len - t.at);
+        if (t.code == 59 && t.len >= 2 && U16(b + t.data) == PAUSE_AFTER) { o.put(kPauseScript, sizeof kPauseScript); done++; }
+    }
+    *(uint32_t*)(o.b + 4) = (uint32_t)o.n; ok = false;
+    if (done == 1) { char tmp[MAX_PATH]; GetTempPathA(sizeof tmp, tmp); snprintf(s_pause, sizeof s_pause, "%sIronBrigadeReborn_PauseMenu.gfx", tmp); if (FILE* w = fopen(s_pause, "wb")) { ok = fwrite(o.b, 1, o.n, w) == o.n; ok = fclose(w) == 0 && ok; } }
+    free(o.b); free(b); Log(ok ? "Split Screen added to Help & Options" : "Split Screen could not be added to Help & Options"); return ok;
+}
 // The game's menu loader asks one object to open files, and that object looks inside the data packs. For this one screen
 // it gets the engine's own "file on disk" object instead, pointing at the prepared copy.
 typedef void* (__fastcall *Open_t)(void*, int, const char*); static Open_t o_Open;
@@ -151,6 +176,10 @@ static void* __fastcall Hook_Open(void* self, int, const char* p) {
 #endif
         static int tried = 0; if (!tried) tried = BuildMenu("Data\\UI\\Options\\Opt\\Options.gfx") ? 1 : -1;
         if (tried == 1) if (void* m = g_alloc(0x18)) { ((uint32_t*)m)[1] = 0x56471e89; ((uint32_t*)m)[2] = 0x9fe1234a; return g_diskFile(m, 0, s_gfx, 1, 0x1ff); }
+    }
+    if (!SplitGuest() && EndsWith(p, "pausemenu\\opt\\pausemenu.gfx")) {
+        static int tried = 0; if (!tried) tried = BuildPause() ? 1 : -1;
+        if (tried == 1) if (void* m = g_alloc(0x18)) { ((uint32_t*)m)[1] = 0x56471e89; ((uint32_t*)m)[2] = 0x9fe1234a; return g_diskFile(m, 0, s_pause, 1, 0x1ff); }
     }
     return o_Open(self, 0, p);
 }

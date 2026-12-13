@@ -29,6 +29,7 @@ struct Settings {
     int   smoke = 1;            // smoke and dust clouds (the game's alpha-blended particles) drawn
     int   shadowRes = 0;        // sun shadow maps: 0 the game's 1216 x 1216 per cascade, 1 twice as fine (2432 x 2432)
     float padSens = 8.5f;       // camera turn speed with a controller, on the game's Mouse Sensitivity scale (3 to 12)
+    int   splitLayout = 0;      // split screen with two players: 0 one above the other, 1 side by side
 };
 extern Settings cfg;
 extern int   g_activeRate;       // rate actually patched in this run (30 = untouched)
@@ -64,6 +65,8 @@ bool HookOrdinal(HMODULE exe, const char* dll, int ord, void* to, void** was);
 void InstallMenu(HMODULE exe);
 void InstallPads(HMODULE exe);
 void PadPump();
+void PadKeepConnected(bool on);           // split screen: pad slot 1 always present
+void PadTap(WORD buttons, DWORD ms);      // split screen: press buttons in pad slot 1 for a moment
 enum { kPadXbox = 0, kPadPlayStation = 1, kPadNintendo = 2, kPadOther = 3 };
 struct PadInfo { int slot, kind; bool mapped; char name[80]; };
 int  PadList(PadInfo* out, int max);       // connected controllers
@@ -86,6 +89,9 @@ extern bool g_menuReady, g_nativeMenu;
 void InstallDisplay(HMODULE exe);
 void DisplayPump();
 void DisplayBeforeReset(void* presentParams, HWND deviceWindow);
+void DisplayBeforeCreate(void* presentParams, HWND deviceWindow);
+void DisplayRequestRebuild();
+bool SplitViewHostSize(unsigned* w, unsigned* h);   // splitview.cpp
 void DisplayDeviceCaps(UINT maxW, UINT maxH);
 void DisplaySetBorderless(bool on);
 bool DisplayBorderless();        // the game is in a borderless window right now
@@ -98,6 +104,50 @@ bool OverlayOpen();
 void OverlayKeepHooks();           // put the Direct3D hooks back if Windows took them out
 bool WritePtr(void** slot, void* value);
 extern float g_fps, g_tps;
+
+// split.cpp
+extern int g_player;               // 1 the copy you started, 2-4 a copy started for another player
+void SplitEarly();
+void SplitSettings();          // after LoadSettings
+bool SplitGuest();
+bool SplitWindowed(unsigned* w, unsigned* h);   // another player's copy: the size it draws at
+void InstallSplit(HMODULE exe);
+void SplitPump();
+bool SplitStart(int player, int w, int h);
+void SplitStop();
+void InputInjectKey(int dik, bool down);   // main.cpp: a key for this copy only (split screen)
+bool InputReadReal(bool mouse, void* state, DWORD size);   // main.cpp: player 1's own keyboard or mouse, read directly
+void InputDrainReal();                     // main.cpp: throw away the buffered keys and mouse events nobody here wants
+DWORD InputMouseSize();                    // main.cpp: the size of the game's mouse state (0 until it has read it)
+bool InputBlocked();                       // the mod has a screen open over the game: the game gets no input
+
+// ------------------------------------------------------------ split screen input (splitinput.cpp)
+// Player 1's copy reads every keyboard, mouse and controller and hands each player's own device to that player's copy.
+struct SplitPadIn { WORD b; BYTE lt, rt; SHORT lx, ly, rx, ry; };     // as XInput has it
+struct SplitIn {
+    volatile LONG kind;          // 0 nothing yet, 1 keyboard and mouse, 2 a controller
+    volatile LONG icons;         // kPad*: the button icons that player's controller wants
+    volatile LONG seq;           // changes with every write
+    SplitPadIn pad;
+    uint8_t keys[256];           // keyboard, as DirectInput has it
+    volatile LONG mx, my, mz;    // mouse movement so far (totals that only grow)
+    uint8_t mb[8];               // mouse buttons
+    volatile LONG rumble;        // low << 16 | high: what that player's copy wants (written by that copy)
+};
+SplitIn* SplitNetInput(int player);         // splitnet.cpp: in the shared memory
+int  SplitPadOwner(int padId);              // -1 split screen input is off, 0 nobody's, else the player
+void SplitPadSeen(int padId, int icons, const char* name, const void* xpad);   // pad.cpp's thread: every controller, every pass
+void SplitPadGone(int padId);
+void SplitPadOut(int player, int icons, const void* xpad);
+bool SplitRumbleFor(int player, WORD* low, WORD* high);
+int  SplitKbmOwner();                       // -1 off, 0 nobody, else the player with the keyboard and mouse
+bool SplitInputMessage(HWND h, UINT m, WPARAM w, LPARAM l);   // player 1's window: true when the message was used
+bool SplitJoinOpen();
+void SplitJoinDraw(float w, float h);       // render thread, inside an ImGui frame
+void SplitInputPump();                      // main thread
+void SplitMenuPressed();                    // the game's menu item "Split screen"
+bool SplitRunning();
+bool GameLua(const char* code, char* out, size_t cap);   // run Lua text in the game (main thread)
 
 // FOV maths, shared with the tests
 float HorizontalToVertical(float h, float aspect);

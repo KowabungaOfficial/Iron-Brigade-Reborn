@@ -1,6 +1,6 @@
 # <img style="width: 52px; height: 52px;" src="images/logo.png"> Iron Brigade Reborn
 
-Iron Brigade is back at full speed. Now with a true 120 fps (up to 240), 4K, a FOV slider up to 120, a borderless window, supersampling, more graphics options inside the game's own menus, working draw distance and detail sliders, and support for almost every controller with matching button icons. The game from 2011 plays like new.
+Iron Brigade is back at full speed. Now with a true 120 fps (up to 240), 4K, a FOV slider up to 120, a borderless window, supersampling, more graphics options inside the game's own menus, working draw distance and detail sliders, support for almost every controller with matching button icons, and split screen for up to four players on one PC. The game from 2011 plays like new.
 
 <!-- Screenshots: put your pictures in an images folder as screenshot(1).png to screenshot(4).png, then delete this line and the two arrows below.
 <h2 align="center">Screenshots</h2>
@@ -69,6 +69,8 @@ Features
   stick and the mouse each turn the camera at their own speed.
 - **Button icons that follow your device:** keyboard keys, Xbox buttons, or PlayStation
   buttons taken from the game's own PlayStation 3 artwork.
+- **Split screen:** 2 to 4 players on one PC, each with their own controller (or the keyboard and mouse), their
+  own part of the screen and their own progress. See [Split screen](#split-screen).
 - **Backup panel:** F10 opens the same options over the game.
 
 
@@ -119,11 +121,46 @@ Supported game versions
 Any other build is detected and left alone. `IronBrigadeReborn.log` says which one you have.
 
 
+Split screen
+-------
+
+Two to four players on one PC, in the game's own co-op.
+
+1. On the ship, open the main menu (Esc or Start) and go to **Help & Options > Split Screen**.
+2. Each player presses **A** on their controller, or **Enter** on the keyboard to play with the keyboard and mouse.
+   The first to join is player 1. **B** or **Esc** leaves again.
+3. **Start** or **Space** starts. The game goes back to the title screen for a moment and comes back with the screen
+   split: one above the other for two players (**Y** or **Tab** on the join screen switches to side by side), quarters
+   for three or four.
+
+Every player has their own part of the screen, their own menus and their own HUD. To stop, go to **Help & Options >
+End Split Screen** and press Start or Space; player 1 goes back to the title screen and then to the ship alone.
+
+- **How it works:** Iron Brigade only plays co-op over the network, so each extra player gets a copy of the game of
+  their own, started by player 1's and hidden behind it. The copies play co-op with each other through a link inside
+  the mod, on this PC only: no internet, no Steam lobby, no second Steam account. Player 1's copy reads every
+  controller, keyboard and mouse and passes each player's own on to their copy.
+- **Progress:** each extra player keeps their own save in `%APPDATA%\Doublefine\IronBrigade Reborn\Player 2` (3, 4).
+  The first time, it starts as a copy of player 1's progress.
+- **The tutorial:** the game lets nobody into co-op before finishing it, so player 1's save needs to be past the
+  tutorial.
+- **Cutscenes and videos** are shown from player 1's picture over the whole screen, then the screen splits again.
+  With two players one above the other, a cutscene in a mission is as wide as the screen and half as tall
+  (player 1's picture keeps its size: changing it mid-mission breaks the co-op game).
+- **Sound** comes from player 1's copy only. The other copies have their own volume turned down (in their own saves),
+  so nothing plays twice.
+- **Settings:** the other copies use player 1's settings, with supersampling at most 2x and the original shadow quality.
+- **Performance:** every player is a whole copy of the game. Four players at 4K need a strong PC; lower supersampling
+  helps most.
+- Needs Windows' desktop composition (always on since Windows 8). The extra copies use made-up player IDs and never
+  talk to Steam.
+
+
 Online co-op
 -------
 
 Everyone in a session should use the same frame rate (or 30, the original), or the games
-drift out of step. Co-op has not been tested.
+drift out of step. Online co-op has not been tested; split screen co-op has.
 
 
 Building from source
@@ -142,6 +179,10 @@ cd source
 - `menu/` holds the new menu pages, written in Python syntax and compiled to Flash
   bytecode by `menu/build_menu.py` (writes `src/menu_data.h`). Nothing from the game's
   files is included; the pages are added to the game's own Options screen when it loads.
+  `menu/build_pause.py` does the same for the Split Screen item in Help & Options (`src/pause_data.h`).
+- Split screen: `src/split.cpp` (starting the other copies), `src/splitnet.cpp` (the local stand-in for Steam's lobbies
+  and connections), `src/splitview.cpp` (putting every copy's picture on the screen) and `src/splitinput.cpp` (the join
+  screen and passing each player's controller, keyboard and mouse to their copy).
 - `tools/gen_padmap.py` packs `third_party/gamecontrollerdb.txt` into `src/padmap_data.h`.
 
 
@@ -158,11 +199,13 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 Changelog
 -------
 
-**3.3.7**
+**3.4.0**
+- New: split screen for 2 to 4 players on one PC, from Help & Options > Split Screen on the ship. Each player joins with A on their own controller, or Enter on the keyboard to play with the keyboard and mouse; the screen splits one above the other or side by side for two players, in quarters for three or four. Every player has their own view, menus, HUD and progress. Each extra player plays in a copy of the game of their own, joined to player 1's co-op game through a link inside the mod (no internet or Steam lobby needed). Cutscenes and videos show over the whole screen. Sound comes from player 1's copy. End it from Help & Options > End Split Screen.
 - Fixed: dragging a slider with the mouse all the way to the right stopped at 97% of its range (389 of 400, 292 of 300, 97 of 100). The game moved the handle up to 223 units but read its position as if the bar were 230 long; both now use the same length, so the right end is the maximum. This fixes every slider in the options, the game's own (FOV, sensitivity, brightness, volume) included.
 - New: Shadow Quality on the Graphics Options page. High draws the sun's shadows on a shadow map twice as fine as the game's (2432 instead of 1216 texels across, for each of its two cascades), which shows most in distant shadows. It takes effect when the game next starts. Highest Quality sets High.
 - New: Smoke and Dust on the More Options page, next to Fog. Off hides the smoke and dust clouds (smoke over fires and in the sky, dust kicked up by the trench and explosions); fire, sparks, flashes and the Tubes' electricity stay.
 - The Graphics Options and More Options pages have an eleventh row to make room.
+- (3.3.7 was not released on its own; its changes are the ones above.)
 
 **3.3.6**
 - Grass reaches much further. New Grass Distance setting on the Graphics Options page: Original, Far (176 units), Very Far (336) and Maximum (496), almost three times as far as 3.3.5 could go. The game keeps grass in a grid of tiles that moves with you; the grid is now 31 by 31 tiles instead of 11 by 11, so there is grass out there to draw. The Grass slider is back to 0 to 100 and sets only how much grass there is. A Grass setting above 100 from 3.3.5 becomes Far. Highest Quality sets Maximum.

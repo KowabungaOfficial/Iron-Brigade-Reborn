@@ -396,13 +396,34 @@ static uint8_t* d_frame; static int d_fo[32]; static float d_fv[32]; static int 
 static void DiagFrame(uint8_t* f) { d_frame = f; for (int i = 0; i < d_fn; i++) *(float*)(f + d_fo[i]) = d_fv[i]; for (int i = 0; i < d_bn; i++) f[d_bo[i]] = d_bv[i]; }
 static void DiagPump() {
     static DWORD last; DWORD t = GetTickCount(); if (t - last < 200) return; last = t;
-    char cmd[MAX_PATH]; snprintf(cmd, sizeof cmd, "%s\\ibcmd.txt", ModDir());
-    FILE* fp = fopen(cmd, "rb"); if (!fp) return; char buf[4096]; size_t n = fread(buf, 1, sizeof buf - 1, fp); fclose(fp); buf[n] = 0; DeleteFileA(cmd);
+    char cmd[MAX_PATH]; if (SplitGuest()) snprintf(cmd, sizeof cmd, "%s\\ibcmd%d.txt", ModDir(), g_player); else snprintf(cmd, sizeof cmd, "%s\\ibcmd.txt", ModDir());
+    // "@N command" runs the command N seconds after the file was read
+    static struct { DWORD at; char line[480]; } later[32]; static int nLater;
+    char due[8][480]; int nDue = 0;
+    for (int i = 0; i < nLater; ) if ((LONG)(t - later[i].at) >= 0) { if (nDue < 8) strcpy(due[nDue++], later[i].line); later[i] = later[--nLater]; } else i++;
+    char buf[4096]; size_t n = 0;
+    if (FILE* fp = fopen(cmd, "rb")) { n = fread(buf, 1, sizeof buf - 1, fp); fclose(fp); DeleteFileA(cmd); }
+    buf[n] = 0;
+    for (int i = 0; i < nDue; i++) { size_t l = strlen(due[i]); if (n + l + 2 < sizeof buf) { memcpy(buf + n, "\n", 1); memcpy(buf + n + 1, due[i], l); n += l + 1; buf[n] = 0; } }
+    if (!n) return;
     for (char* line = strtok(buf, "\r\n"); line; line = strtok(nullptr, "\r\n")) {
+        if (line[0] == '@') { float sec = (float)atof(line + 1); const char* rest = strchr(line, ' '); if (rest && nLater < 32) { later[nLater].at = t + (DWORD)(sec * 1000); strncpy(later[nLater].line, rest + 1, 479); later[nLater].line[479] = 0; nLater++; } continue; }
         char op[16]; unsigned off = 0; float v = 0; if (sscanf(line, "%15s %x %f", op, &off, &v) < 1) continue;
         if (!strcmp(op, "fb") && d_bn < 32) { int i = 0; while (i < d_bn && d_bo[i] != (int)off) i++; d_bo[i] = off; d_bv[i] = (uint8_t)v; if (i == d_bn) d_bn++; Log("cmd frame byte+%x = %d", off, (int)v); }
         else if (!strcmp(op, "f") && d_fn < 32) { int i = 0; while (i < d_fn && d_fo[i] != (int)off) i++; d_fo[i] = off; d_fv[i] = v; if (i == d_fn) d_fn++; Log("cmd frame+%x = %g", off, v); }
         else if (!strcmp(op, "fx")) { d_fn = d_bn = 0; Log("cmd overrides cleared"); }
+        else if (!strcmp(op, "spawn")) { int pl = 2, w = 1280, h = 720; sscanf(line, "%*s %d %d %d", &pl, &w, &h); SplitStart(pl, w, h); }
+        else if (!strcmp(op, "unspawn")) SplitStop();
+        else if (!strcmp(op, "pad")) { extern void PadOverride(WORD, int, int, int, int, int, int, DWORD); unsigned b = 0; int lx = 0, ly = 0, rx = 0, ry = 0, lt = 0, rt = 0; unsigned ms = 200;
+            sscanf(line, "%*s %x %u %d %d %d %d %d %d", &b, &ms, &lx, &ly, &rx, &ry, &lt, &rt); PadOverride((WORD)b, lx, ly, rx, ry, lt, rt, ms); }
+        else if (!strcmp(op, "key")) { extern void SplitKey(int); int vk = 0; sscanf(line, "%*s %x", &vk); SplitKey(vk); Log("cmd key %02x", vk); }
+        else if (!strcmp(op, "split")) { extern void SplitTestBegin(int, int); int n = 2, lay = 0, kb = 1; sscanf(line, "%*s %d %d %d", &n, &lay, &kb); cfg.splitLayout = lay; SplitTestBegin(n, kb); }
+        else if (!strcmp(op, "where")) { extern int GameWorld(); Log("cmd where: world %d", GameWorld()); }
+        else if (!strcmp(op, "testpad")) { extern void SplitTestPad(int, WORD, DWORD); int id = 7; unsigned b = 0x1000, ms = 200; sscanf(line, "%*s %d %x %u", &id, &b, &ms); SplitTestPad(-id, (WORD)b, ms); Log("cmd test pad %d buttons %04x", id, b); }
+        else if (!strcmp(op, "hostnet")) { extern bool SplitHostLink(); SplitHostLink(); }
+        else if (!strcmp(op, "join")) { extern uint64_t SplitNetHostLobby(); extern void SplitNetAskToJoin(uint64_t); uint64_t l = SplitNetHostLobby(); Log("cmd join: host lobby %llx", (unsigned long long)l); if (l) SplitNetAskToJoin(l); }
+        else if (!strcmp(op, "lua")) { static char r[32768]; bool ok = GameLua(line + 4, r, sizeof r); Log("lua %.200s -> %s", line + 4, ok ? "" : "ERROR ");
+            for (size_t i = 0, n = strlen(r); i < n; i += 900) Log("  %.900s", r + i); }
         else if ((!strcmp(op, "eb") && Engine()) || (!strcmp(op, "pb") && RawProfile())) { uint8_t* b = op[0] == 'e' ? Engine() : RawProfile(); b[off] = (uint8_t)v; Log("cmd %s+%x = %d", op, off, (int)v); }
         else if ((!strcmp(op, "ei") && Engine()) || (!strcmp(op, "pi") && RawProfile())) { uint8_t* b = op[0] == 'e' ? Engine() : RawProfile(); *(int*)(b + off) = (int)v; Log("cmd %s+%x = %d", op, off, (int)v); }
         else if ((!strcmp(op, "edump") && Engine()) || (!strcmp(op, "pdump") && RawProfile())) { uint8_t* b = op[0] == 'e' ? Engine() : RawProfile(); int c = (int)v; if (c < 1) c = 1; if (c > 512) c = 512;
@@ -676,7 +697,7 @@ static void KeepClocksInStep() {
     if (!lastLog || now - lastLog > 10000) { lastLog = now; Log("Clocks put back in step after a pause or load: one game update per frame again (%u so far)", fixes); }
 }
 extern "C" void __cdecl MainThreadPump() {
-    KeepClocksInStep(); OverlayKeepHooks(); PadPump(); DisplayPump();
+    KeepClocksInStep(); OverlayKeepHooks(); PadPump(); DisplayPump(); SplitPump();
 #ifdef BENCH
     BenchPump();
 #endif

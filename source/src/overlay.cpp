@@ -50,6 +50,7 @@ void BenchStats(int n) { b_sumD = b_sumP = 0; b_statN = n; InterlockedExchange(&
 #endif
 float g_fps = 0, g_tps = 0;
 bool OverlayOpen() { return s_openFlag != 0; }
+bool InputBlocked() { return s_openFlag != 0 || SplitJoinOpen(); }
 
 bool WritePtr(void** slot, void* value) {
     if (*slot == value) return false;
@@ -77,6 +78,7 @@ static LRESULT CALLBACK Hook_WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if ((m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && !(l & 0x40000000)) { EnterCriticalSection(&s_cs); SetOpen(!s_open); LeaveCriticalSection(&s_cs); }
         return 0;
     }
+    if (!s_open && !SplitGuest() && SplitInputMessage(h, m, w, l)) return 0;     // split screen: the join screen, or another player's keys
     if (m == WM_KILLFOCUS || m == WM_ACTIVATEAPP) return CallWindowProcA(o_WndProc, h, m, w, l);
     if (OverlayOpen()) {
         if (m == WM_KEYDOWN && w == VK_ESCAPE) { EnterCriticalSection(&s_cs); SetOpen(false); LeaveCriticalSection(&s_cs); return 0; }
@@ -196,7 +198,8 @@ typedef HRESULT (WINAPI *G23)(IDirect3DDevice9*, UINT, UINT, UINT, DWORD, D3DFOR
 typedef HRESULT (WINAPI *G29)(IDirect3DDevice9*, UINT, UINT, D3DFORMAT, D3DMULTISAMPLE_TYPE, DWORD, BOOL, IDirect3DSurface9**, HANDLE*); static G29 g28, g29;
 static void DStk(char* o, int n) {
     uintptr_t* sp = (uintptr_t*)__builtin_frame_address(0); int k = 0; o[0] = 0;
-    for (int i = 0; i < 300 && k < n; i++) { uintptr_t v = sp[i]; if (v > 0x401000 + g_delta && v < 0xb90000 + g_delta) { uint8_t* c = (uint8_t*)v; if (c[-5] == 0xE8 || (c[-6] == 0xFF && c[-5] == 0x15)) { k++; sprintf(o + strlen(o), " %x", (unsigned)(v - g_delta)); } } } }
+    uintptr_t top; __asm__("mov %0, fs:[4]" : "=r"(top));            // the thread's stack ends here
+    for (int i = 0; i < 300 && k < n && (uintptr_t)(sp + i + 1) <= top; i++) { uintptr_t v = sp[i]; if (v > 0x401000 + g_delta && v < 0xb90000 + g_delta) { uint8_t* c = (uint8_t*)v; if (c[-5] == 0xE8 || (c[-6] == 0xFF && c[-5] == 0x15)) { k++; sprintf(o + strlen(o), " %x", (unsigned)(v - g_delta)); } } } }
 static HRESULT WINAPI D23(IDirect3DDevice9* d, UINT w, UINT h, UINT l, DWORD u, D3DFORMAT f, D3DPOOL p, IDirect3DTexture9** t, HANDLE* s) {
     HRESULT r = g23(d, w, h, l, u, f, p, t, s);
     if (u & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL)) { char st[200]; DStk(st, 8); Log("RTTEX %ux%u fmt %d usage %lx -> %p stk%s", w, h, (int)f, (unsigned long)u, t ? *t : nullptr, st); }
@@ -359,14 +362,15 @@ static HRESULT WINAPI Hook_Present(IDirect3DDevice9* d, const RECT* a, const REC
         EnterCriticalSection(&s_cs);
         if (!s_ui) InitUi(d);
         RefreshAf(d);
-        if (s_open || cfg.showFps || (g_optionsMenuOpen && !g_nativeMenu)) {
+        bool join = SplitJoinOpen();
+        if (s_open || cfg.showFps || (g_optionsMenuOpen && !g_nativeMenu) || join) {
             IDirect3DSurface9 *rt = nullptr, *z = nullptr; D3DVIEWPORT9 vp; DWORD srgb = 0; d->GetRenderTarget(0, &rt); d->GetDepthStencilSurface(&z); d->GetViewport(&vp); d->GetRenderState(D3DRS_SRGBWRITEENABLE, &srgb);
             d->SetRenderTarget(0, bb); d->SetDepthStencilSurface(nullptr); d->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
             ImGuiIO& io = ImGui::GetIO(); io.DisplaySize = ImVec2((float)s_w, (float)s_h); io.MouseDrawCursor = s_open;
             static LARGE_INTEGER fq, lt; LARGE_INTEGER t; if (!fq.QuadPart) QueryPerformanceFrequency(&fq); QueryPerformanceCounter(&t);
             float dt = lt.QuadPart ? (float)(t.QuadPart - lt.QuadPart) / fq.QuadPart : 1 / 60.f; lt = t; io.DeltaTime = dt > 0 && dt < .5f ? dt : 1 / 60.f;
             float scale = s_h / 1080.f; if (scale < 1) scale = 1; ImGui::GetStyle().FontScaleMain = scale;
-            DrainInput(); ImGui_ImplDX9_NewFrame(); ImGui::NewFrame(); if (s_open) DrawPanel(); DrawHud(); ImGui::Render();
+            DrainInput(); ImGui_ImplDX9_NewFrame(); ImGui::NewFrame(); if (join) SplitJoinDraw((float)s_w, (float)s_h); if (s_open) DrawPanel(); DrawHud(); ImGui::Render();
             if (SUCCEEDED(d->BeginScene())) { ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData()); d->EndScene(); }
             d->SetRenderState(D3DRS_SRGBWRITEENABLE, srgb); if (rt) { d->SetRenderTarget(0, rt); rt->Release(); } d->SetDepthStencilSurface(z); if (z) z->Release(); d->SetViewport(&vp);
         } else s_qn = 0;
@@ -461,9 +465,12 @@ void OverlayKeepHooks() { if (IDirect3DDevice9* d = s_dev) HookDevice(d); }     
 static HRESULT WINAPI Hook_CreateDevice(IDirect3D9* o, UINT ad, D3DDEVTYPE ty, HWND w, DWORD fl, D3DPRESENT_PARAMETERS* p, IDirect3DDevice9** out) {
     fl &= ~D3DCREATE_PUREDEVICE;                   // a pure device cannot report its state, which the panel must restore
     { D3DCAPS9 c; if (SUCCEEDED(o->GetDeviceCaps(ad, ty, &c))) { DisplayDeviceCaps(c.MaxTextureWidth, c.MaxTextureHeight); ShadowResChoose(c.MaxTextureWidth, c.MaxTextureHeight); } }
-    DisplayBeforeReset(p, w);
+    DisplayBeforeCreate(p, w);
     HRESULT h = o_CreateDevice(o, ad, ty, w, fl, p, out);
-    if (FAILED(h) || !out || !*out) { Log("CreateDevice failed: %08lx", (unsigned long)h); return h; }
+    for (int i = 0; h == D3DERR_DEVICELOST && SplitGuest() && i < 40; i++) {     // another copy is changing its display: wait for it
+        if (i == 0) { char t[128] = ""; HWND f = GetForegroundWindow(); GetWindowTextA(f, t, sizeof t); Log("CreateDevice: device lost (foreground window \"%s\"), trying again", t); }
+        Sleep(250); h = o_CreateDevice(o, ad, ty, w, fl, p, out); }
+    if (FAILED(h) || !out || !*out) { Log("CreateDevice failed: %08lx", (unsigned long)h); LogMode("  asked for", p); return h; }
     LogMode("Display mode", p); D3DCAPS9 c; if (SUCCEEDED(o->GetDeviceCaps(ad, ty, &c)) && (c.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC)) s_maxAniso = c.MaxAnisotropy;
     ResetSamplers(); HookDevice(*out); s_dev = *out;
 #ifdef DIAG
