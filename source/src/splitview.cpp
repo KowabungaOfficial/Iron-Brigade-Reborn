@@ -34,6 +34,7 @@ static Reg_t d_reg; static Unreg_t d_unreg; static Upd_t d_upd; static SrcSize_t
 
 static HWND s_view; static volatile LONG s_viewOn, s_layout, s_players; static HTHUMB s_th[5]; static HWND s_thSrc[5];
 static RECT s_screen;
+static volatile LONG s_vidW, s_vidH;      // the full-screen video playing now
 static void Fit(RECT box, int w, int h, RECT* out) {          // the largest w:h rectangle centred in box
     int bw = box.right - box.left, bh = box.bottom - box.top; if (w <= 0 || h <= 0) { *out = box; return; }
     int fw = bw, fh = (int)((double)bw * h / w + .5); if (fh > bh) { fh = bh; fw = (int)((double)bh * w / h + .5); }
@@ -48,12 +49,20 @@ static void UpdateThumbs() {
         if (p > players || (src && !IsWindow(src))) src = nullptr;
         if (src != s_thSrc[p]) { if (s_th[p]) d_unreg(s_th[p]); s_th[p] = nullptr; s_thSrc[p] = src; if (src && FAILED(d_reg(s_view, src, &s_th[p]))) s_th[p] = nullptr; }
         if (!s_th[p]) continue;
-        ThumbProps tp = {}; tp.flags = TNP_DEST | TNP_VISIBLE | TNP_OPACITY | TNP_CLIENTONLY; tp.opacity = 255; tp.clientOnly = TRUE; tp.visible = TRUE;
-        if (mode && p == 1) {
-            RECT whole = { 0, 0, w, h }, t = tiles[1];
-            if (mode == 1) tp.dest = whole;                   // a video: it was squeezed into player 1's part; this undoes it
-            else Fit(whole, t.right - t.left, t.bottom - t.top, &tp.dest);   // a cutscene: player 1's picture as large as it fits
-        } else if (mode) tp.visible = FALSE;
+        ThumbProps tp = {}; tp.flags = TNP_DEST | TNP_SRC | TNP_VISIBLE | TNP_OPACITY | TNP_CLIENTONLY; tp.opacity = 255; tp.clientOnly = TRUE; tp.visible = TRUE;
+        RECT cr = { 0, 0, 0, 0 }; GetClientRect(src, &cr); tp.src = cr;      // the whole picture, unless a video says otherwise
+        RECT whole = { 0, 0, w, h };
+        if (mode == 1 && p == 1 && s_vidW > 0 && s_vidH > 0) {
+            // A video: the game draws it at its own shape, as large as fits, in the middle of player 1's picture, which
+            // is still the size of player 1's part (it cannot change while a video plays). Only the video is shown, as
+            // large as it fits on the screen.
+            double a = (double)s_vidW / s_vidH, wt = tiles[1].right - tiles[1].left, ht = tiles[1].bottom - tiles[1].top, vw, vh;
+            if (wt / ht > a) { vh = ht; vw = ht * a; } else { vw = wt; vh = wt / a; }
+            double sx = cr.right / wt, sy = cr.bottom / ht, vx = (wt - vw) / 2, vy = (ht - vh) / 2;
+            tp.src = { (LONG)(vx * sx + .5), (LONG)(vy * sy + .5), (LONG)((vx + vw) * sx + .5), (LONG)((vy + vh) * sy + .5) };
+            Fit(whole, s_vidW, s_vidH, &tp.dest);
+        } else if (mode && p == 1) tp.dest = whole;   // a cutscene: player 1's picture, drawn at the screen's full size
+        else if (mode) tp.visible = FALSE;
         else tp.dest = tiles[p];
         d_upd(s_th[p], &tp);
     }
@@ -99,7 +108,7 @@ void SplitViewStop() { InterlockedExchange(&s_viewOn, 0); }
 bool SplitViewOn() { return s_viewOn != 0; }
 // Player 1's picture size while the split is shown (the size of its part of the screen).
 bool SplitViewHostSize(unsigned* w, unsigned* h) {
-    if (!s_viewOn || SplitGuest()) return false;
+    if (!s_viewOn || SplitGuest() || SplitNetMode() == 2) return false;    // a cutscene: the whole screen
     HWND host = SplitGameWindow(); MONITORINFO mi = { sizeof mi }; if (!host || !GetMonitorInfoA(MonitorFromWindow(host, MONITOR_DEFAULTTONEAREST), &mi)) return false;
     RECT t[5]; SplitTiles(s_players, s_layout, mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top, t);
     *w = t[1].right - t[1].left; *h = t[1].bottom - t[1].top; return *w > 0 && *h > 0;
@@ -107,20 +116,37 @@ bool SplitViewHostSize(unsigned* w, unsigned* h) {
 
 // ------------------------------------------------------------ videos and cutscenes (player 1's copy)
 static volatile LONG s_video;            // full-screen videos open
-static bool FullScreenVideo(const char* name) {
-    static const char* const kNames[] = { "Cutscene", "Story", "story_intro", "Final", "Mars_Intro", "Mars_Outro", "Credits", "Upsell" };
-    for (const char* k : kNames) if (name && strstr(name, k)) return true;
-    return false;
-}
 typedef void* (WINAPI* BinkOpen_t)(const char*, unsigned); typedef void (WINAPI* BinkClose_t)(void*);
 static BinkOpen_t o_BinkOpen; static BinkClose_t o_BinkClose; static void* s_videos[8];
+// Full-screen videos (the story videos, the credits) all start through one routine of the game's video player; the
+// small videos on the ship's screens do not. That routine is given the file's name; the video file itself is then
+// opened through the game's own file reading, so Bink never sees the name. The next video opened after it starts is
+// the full-screen one, and it is full screen until Bink closes it.
+static volatile LONG s_fsWanted; static DWORD s_fsUntil; static char s_fsName[64];
+typedef int(__fastcall* PlayFull_t)(const char*, void*, void*, int, int, int, int);
+static int __fastcall Hook_PlayFull(const char* file, void* edx, void* player, int a, int b, int c, int d) {
+    const char* base = file && !IsBadStringPtrA(file, 260) ? file : "?"; for (const char* q = base; *q; q++) if (*q == '/' || *q == '\\') base = q + 1;
+    strncpy(s_fsName, base, sizeof s_fsName - 1); s_fsUntil = GetTickCount() + 5000; InterlockedExchange(&s_fsWanted, 1);
+    int r = ((PlayFull_t)(0x5c58d0 + g_delta))(file, edx, player, a, b, c, d);
+    return r;
+}
 static void* WINAPI Hook_BinkOpen(const char* name, unsigned fl) {
     void* b = o_BinkOpen(name, fl);
-    if (b && FullScreenVideo(name)) { for (auto& v : s_videos) if (!v) { v = b; InterlockedIncrement(&s_video); break; } Log("Video %s: full screen", name); }
+    const uint32_t* dim = (const uint32_t*)b;               // a Bink starts with its width and height
+#ifdef DIAG
+    Log("Video opened: %ux%u, flags %08x%s", dim ? dim[0] : 0, dim ? dim[1] : 0, fl, s_fsWanted ? " (the full-screen one)" : "");
+#endif
+    if (b && s_fsWanted && (LONG)(GetTickCount() - s_fsUntil) < 0) {
+        InterlockedExchange(&s_fsWanted, 0);
+        for (auto& v : s_videos) if (!v) { v = b; InterlockedIncrement(&s_video); break; }
+        if (dim) { InterlockedExchange(&s_vidW, (LONG)dim[0]); InterlockedExchange(&s_vidH, (LONG)dim[1]); }
+        if (s_viewOn && SplitNetMode() != 1) { SplitNetSetMode(1); Log("Split screen: video full screen"); }   // now: no per-frame work during videos
+        Log("Video %s: full screen", s_fsName);
+    }
     return b;
 }
 static void WINAPI Hook_BinkClose(void* b) {
-    for (auto& v : s_videos) if (v && v == b) { v = nullptr; InterlockedDecrement(&s_video); }
+    for (auto& v : s_videos) if (v && v == b) { v = nullptr; if (InterlockedDecrement(&s_video) == 0 && SplitNetMode() == 1) { SplitNetSetMode(0); Log("Split screen: back to the split"); } }
     o_BinkClose(b);
 }
 static bool CutscenePlaying() {          // the game's own "is a cutscene playing" (September build)
@@ -146,9 +172,11 @@ void SplitViewPump() {                   // main thread, player 1's copy
     if (SplitGuest() || !s_viewOn) return;
     LONG want = s_video > 0 ? 1 : CutscenePlaying() && InMission() ? 2 : 0;
     LONG was = SplitNetMode();
-    // (Player 1's picture keeps its size: drawing it again at the screen's size mid-mission broke the co-op game,
-    // "game state authentication failure".)
-    if (want != was) { SplitNetSetMode(want); Log(want == 1 ? "Split screen: video full screen" : want == 2 ? "Split screen: cutscene full screen" : "Split screen: back to the split"); }
+    // A cutscene is drawn at the screen's full size. (This used to break the co-op game, "game state authentication
+    // failure": the reticle, which every player's game aims through, moved with the shape of the picture. It no longer
+    // does; see AdjustReticleY in patches.cpp.)
+    if (want != was) { SplitNetSetMode(want); Log(want == 1 ? "Split screen: video full screen" : want == 2 ? "Split screen: cutscene full screen" : "Split screen: back to the split");
+        if ((want == 2) != (was == 2)) DisplayRequestRebuild(); }
 }
 
 // ------------------------------------------------------------ the other copies stay quiet: player 1's copy plays the sound for everyone
@@ -199,4 +227,10 @@ void InstallSplitView(HMODULE exe) {
     if (SplitGuest()) return;
     HookImport(exe, "binkw32.dll", "_BinkOpen@8", (void*)Hook_BinkOpen, (void**)&o_BinkOpen);
     HookImport(exe, "binkw32.dll", "_BinkClose@4", (void*)Hook_BinkClose, (void**)&o_BinkClose);
+    if (g_build != 9) return;          // the five places the September build starts a full-screen video
+    static const uintptr_t kCalls[] = { 0x40314f, 0x4031b4, 0x40321e, 0x5c637d, 0x84d25e }; int n = 0;
+    for (uintptr_t c : kCalls) { uint8_t* p = (uint8_t*)(c + g_delta);
+        if (p[0] != 0xe8 || (uintptr_t)(p + 5 + *(int32_t*)(p + 1)) != 0x5c58d0 + g_delta) continue;
+        uint8_t code[5] = { 0xe8 }; *(int32_t*)(code + 1) = (int32_t)((uintptr_t)Hook_PlayFull - (uintptr_t)(p + 5)); if (PokeBytes((uintptr_t)p, code, 5)) n++; }
+    if (n != 5) Log("Split screen: %d of the 5 full-screen video starts found", n);
 }

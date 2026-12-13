@@ -225,7 +225,10 @@ static float SettingVFov() {                                    // the FOV setti
     float v = s ? *(float*)(s + 0x16c) : 0; return v > 1 && v < 179 ? v : 0;
 }
 static float AdjustReticleY(float y0, float v) {
-    float def = HorizontalToVertical(79.0f, Aspect());          // the default FOV: 79 across
+    // The default FOV: 79 across on a 16:9 screen, whatever the screen's shape. The game aims through the reticle, and
+    // every player's game works out every player's aim, so the spot must not depend on the shape of anyone's screen:
+    // otherwise players whose pictures have different shapes (split screen, or a wide screen online) fall out of step.
+    float def = HorizontalToVertical(79.0f, 16.0f / 9.0f);
     if (!(v > def + 0.05f) || !(y0 > 0.02f && y0 < 0.98f)) return y0;
     double ndc0 = (0.5 - y0) * 2, same = ndc0 * tan(def * M_PI / 360.0) / tan(v * M_PI / 360.0);
     return (float)(0.5 - (ndc0 + 0.55 * (same - ndc0)) / 2);
@@ -418,6 +421,9 @@ static void DiagPump() {
             sscanf(line, "%*s %x %u %d %d %d %d %d %d", &b, &ms, &lx, &ly, &rx, &ry, &lt, &rt); PadOverride((WORD)b, lx, ly, rx, ry, lt, rt, ms); }
         else if (!strcmp(op, "key")) { extern void SplitKey(int); int vk = 0; sscanf(line, "%*s %x", &vk); SplitKey(vk); Log("cmd key %02x", vk); }
         else if (!strcmp(op, "split")) { extern void SplitTestBegin(int, int); int n = 2, lay = 0, kb = 1; sscanf(line, "%*s %d %d %d", &n, &lay, &kb); cfg.splitLayout = lay; SplitTestBegin(n, kb); }
+        else if (!strcmp(op, "lag")) { extern void SplitNetTestLag(DWORD); unsigned ms = 0; sscanf(line, "%*s %u", &ms); SplitNetTestLag(ms); }
+        else if (!strcmp(op, "keep")) { extern void SplitNetTestKeep(bool); int on = 1; sscanf(line, "%*s %d", &on); SplitNetTestKeep(on != 0); }
+        else if (!strcmp(op, "exit")) { Log("cmd exit"); TerminateProcess(GetCurrentProcess(), 0); }
         else if (!strcmp(op, "where")) { extern int GameWorld(); Log("cmd where: world %d", GameWorld()); }
         else if (!strcmp(op, "testpad")) { extern void SplitTestPad(int, WORD, DWORD); int id = 7; unsigned b = 0x1000, ms = 200; sscanf(line, "%*s %d %x %u", &id, &b, &ms); SplitTestPad(-id, (WORD)b, ms); Log("cmd test pad %d buttons %04x", id, b); }
         else if (!strcmp(op, "hostnet")) { extern bool SplitHostLink(); SplitHostLink(); }

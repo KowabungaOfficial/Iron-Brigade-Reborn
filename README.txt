@@ -103,8 +103,7 @@ SPLIT SCREEN (2 TO 4 PLAYERS ON ONE PC)
   it starts as a copy of player 1's.
 - The game only allows co-op after the tutorial: player 1's save needs to
   be past it.
-- Cutscenes and videos show over the whole screen. With two players one
-  above the other, a cutscene in a mission is screen-wide and half as tall.
+- Cutscenes and videos fill the whole screen in every layout.
 - Sound comes from player 1's copy only.
 - The other copies use player 1's settings with supersampling at most 2X.
   Every player is a whole copy of the game: four players at 4K need a

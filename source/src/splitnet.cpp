@@ -157,8 +157,34 @@ static void __cdecl Hook_UnregCr(void* cb, uint32_t lo, uint32_t hi) {
 }
 
 // ------------------------------------------------------------ packets that arrived for this copy
-struct Pkt { Pkt* next; SteamId from; int channel; uint32_t len; uint8_t data[1]; };
+struct Pkt { Pkt* next; SteamId from; int channel; uint32_t len; DWORD arrived; bool waited; uint8_t data[1]; };
 static Pkt *s_pktHead, *s_pktTail; static int s_pktCount;
+static DWORD s_lastMissionSend;        // when this copy last sent on a mission channel (0-3); 0: never
+#ifdef DIAG
+static DWORD s_testLag;                // test builds: lobby packets (channels 8+) wait this long, to force the mission start race
+static bool s_testNoWait;
+void SplitNetTestLag(DWORD ms) { s_testLag = ms; Log("net: test lag %lu ms on lobby channels", ms); }
+void SplitNetTestKeep(bool on) { s_testNoWait = !on; Log("net: holding early mission packets %s", on ? "on" : "off"); }
+#endif
+// A mission starts on every copy at about the same moment, and each copy's first mission message is its game
+// options. On one PC the other copy's options can come a moment before this copy has started its side of the
+// mission; the game then reads them too early, ignores them, and waits on the loading screen forever for options it
+// already threw away. Over Steam they come late enough. So a mission packet that came while this copy was out of
+// missions waits until this copy sends its own first mission message (never longer than 8 seconds). Packets from a
+// mission just left, which arrive while this copy was still sending, are handed over at once as before.
+static bool Waits(Pkt* p) {
+#ifdef DIAG
+    if (s_testLag && p->channel >= 8 && GetTickCount() - p->arrived < s_testLag) return true;
+    if (s_testNoWait) return false;
+#endif
+    if (p->channel < 0 || p->channel >= 4 || GetTickCount() - p->arrived >= 8000) return false;
+    bool wait = !s_lastMissionSend || (LONG)(p->arrived - s_lastMissionSend) > 1500;
+#ifdef DIAG
+    if (wait && !p->waited) { static int n; if (n++ < 20) Log("net: player %d's packet on channel %d came before this copy's mission started; it waits", PlayerOf(p->from), p->channel); }
+#endif
+    if (wait) p->waited = true;
+    return wait;
+}
 static bool s_reqSent[5];             // a session request was posted to that player
 static void RingRead(Ring& r, LONG at, void* to, uint32_t n) { uint32_t o = (uint32_t)at % kRing, a = kRing - o; if (a >= n) memcpy(to, r.buf + o, n); else { memcpy(to, r.buf + o, a); memcpy((uint8_t*)to + a, r.buf, n - a); } }
 static void RingWrite(Ring& r, LONG at, const void* from, uint32_t n) { uint32_t o = (uint32_t)at % kRing, a = kRing - o; if (a >= n) memcpy(r.buf + o, from, n); else { memcpy(r.buf + o, from, a); memcpy(r.buf, (const uint8_t*)from + a, n - a); } }
@@ -167,7 +193,7 @@ static void Drain() {                  // packets in the shared ring -> this cop
     Ring& r = s_hub->ring[Me()];
     while (r.tail != r.head) {
         PktHead h; RingRead(r, r.tail, &h, sizeof h); uint32_t step = (sizeof h + h.len + 3) & ~3u;
-        Pkt* p = (Pkt*)malloc(sizeof(Pkt) + h.len); if (p) { p->next = nullptr; p->from = h.from; p->channel = h.channel; p->len = h.len; RingRead(r, r.tail + sizeof h, p->data, h.len);
+        Pkt* p = (Pkt*)malloc(sizeof(Pkt) + h.len); if (p) { p->next = nullptr; p->from = h.from; p->channel = h.channel; p->len = h.len; p->arrived = GetTickCount(); p->waited = false; RingRead(r, r.tail + sizeof h, p->data, h.len);
             if (s_pktTail) s_pktTail->next = p; else s_pktHead = p; s_pktTail = p; s_pktCount++; }
         r.tail += step;
     }
@@ -175,8 +201,29 @@ static void Drain() {                  // packets in the shared ring -> this cop
 
 // ------------------------------------------------------------ ISteamNetworking005, answered locally
 struct Proxy { void** vt; void* real; };
+#ifdef DIAG
+// The game's own messages start with the session's 8-byte ID, then a type; dfdf 05 and 06 are its steady pings.
+static bool NetInteresting(const uint8_t* d, uint32_t n) {       // the first few of each kind, so the rare ones show
+    static volatile LONG seen[257]; int kind = n > 9 ? (d[8] == 0xdf ? 256 : d[8]) : (n <= 4 ? 255 : 254);
+    if (n > 10 && d[8] == 0xdf && (d[10] == 5 || d[10] == 6)) return false;
+    return InterlockedIncrement(&seen[kind]) <= 12;
+}
+static volatile LONG s_sentN[8], s_sentB[8], s_readN[8], s_availN[8];
+static void NetStats() {               // test builds: packets per channel, every 5 seconds while they change
+    static DWORD next; static LONG last; DWORD t = GetTickCount(); if ((LONG)(t - next) < 0) return; next = t + 5000;
+    LONG sum = 0; for (int i = 0; i < 8; i++) sum += s_sentN[i] + s_readN[i]; if (sum == last) return; last = sum;
+    char b[400]; int k = 0; for (int c = 0; c < 8; c++) if (s_sentN[c] || s_readN[c] || s_availN[c]) k += snprintf(b + k, sizeof b - k, " ch%d sent %ld (%ld B) read %ld polls %ld;", c, s_sentN[c], s_sentB[c], s_readN[c], s_availN[c]);
+    Log("net stats:%s queued here %d", b, s_pktCount);
+}
+#endif
 static bool TC Net_Send(Proxy*, uint32_t lo, uint32_t hi, const void* data, uint32_t len, int type, int channel) { TRACE("Net_Send");
+#ifdef DIAG
+    if (channel >= 0 && channel < 8) { InterlockedIncrement(&s_sentN[channel]); InterlockedExchangeAdd(&s_sentB[channel], (LONG)len); }
+    if (data && (channel < 3 || NetInteresting((const uint8_t*)data, len))) { static int n; if (n++ < 600) { char h[200]; int k = 0; for (uint32_t i = 0; i < len && i < 48 && k < 190; i++) k += snprintf(h + k, sizeof h - k, "%02x", ((const uint8_t*)data)[i]);
+        Log("net send ch%d %u B type %d: %s", channel, len, type, h); } }
+#endif
     int to = PlayerOf(Make(lo, hi)); if (!to || to == Me() || !data) return false;
+    if (channel >= 0 && channel < 4) s_lastMissionSend = GetTickCount();
     Lock(); bool ok = false;
     if (s_hub->pid[to]) {
         Ring& r = s_hub->ring[to]; uint32_t need = (sizeof(PktHead) + len + 3) & ~3u;
@@ -188,14 +235,24 @@ static bool TC Net_Send(Proxy*, uint32_t lo, uint32_t hi, const void* data, uint
     return ok;
 }
 static bool TC Net_Available(Proxy*, uint32_t* size, int channel) { TRACE("Net_Available");
+#ifdef DIAG
+    if (channel >= 0 && channel < 8) InterlockedIncrement(&s_availN[channel]);
+#endif
     Lock(); LocalLock(); Drain(); Unlock();
-    for (Pkt* p = s_pktHead; p; p = p->next) if (p->channel == channel) { if (size) *size = p->len; LocalUnlock(); return true; }
+    for (Pkt* p = s_pktHead; p; p = p->next) if (p->channel == channel) { if (Waits(p)) break; if (size) *size = p->len; LocalUnlock(); return true; }
     LocalUnlock(); if (size) *size = 0; return false;
 }
 static bool TC Net_Read(Proxy*, void* dest, uint32_t cap, uint32_t* size, SteamId* remote, int channel) { TRACE("Net_Read");
     Lock(); LocalLock(); Drain(); Unlock();
     Pkt* prev = nullptr; for (Pkt* p = s_pktHead; p; prev = p, p = p->next) if (p->channel == channel) {
+        if (Waits(p)) break;               // later packets on this channel wait behind it
         uint32_t n = p->len < cap ? p->len : cap; if (dest) memcpy(dest, p->data, n); if (size) *size = n; if (remote) *remote = p->from;
+#ifdef DIAG
+        if (channel < 3 || NetInteresting(p->data, p->len)) { static int rn; if (rn++ < 600) { char h[200]; int k = 0; for (uint32_t i = 0; i < p->len && i < 48 && k < 190; i++) k += snprintf(h + k, sizeof h - k, "%02x", p->data[i]);
+            Log("net read ch%d %u B from %d: %s", channel, p->len, PlayerOf(p->from), h); } }
+        if (channel >= 0 && channel < 8) InterlockedIncrement(&s_readN[channel]);
+        if (p->len > cap) Log("net: a %u-byte packet on channel %d read into %u bytes", p->len, channel, cap);
+#endif
         if (prev) prev->next = p->next; else s_pktHead = p->next; if (s_pktTail == p) s_pktTail = prev; s_pktCount--; free(p);
         LocalUnlock(); return true; }
     LocalUnlock(); return false;
@@ -375,6 +432,9 @@ static void __cdecl Hook_RunCbs() {
     if (o_RunCbs) o_RunCbs();
     if (!s_hub) return;
     Housekeeping();
+#ifdef DIAG
+    if (s_on) NetStats();
+#endif
     if (!s_on) return;
     // our own call results
     Pending done[16]; int nd = 0; void* who[16];
