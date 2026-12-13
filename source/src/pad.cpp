@@ -16,7 +16,7 @@ struct XCaps { BYTE type, sub; WORD flags; XPad pad; XVib vib; };
 typedef DWORD (WINAPI *XGet_t)(DWORD, XState*); typedef DWORD (WINAPI *XSet_t)(DWORD, XVib*); typedef DWORD (WINAPI *XCap_t)(DWORD, DWORD, XCaps*);
 static XGet_t o_Get; static XSet_t o_Set; static XCap_t o_Cap;
 
-struct Slot { SDL_GameController* gc; SDL_Joystick* js; SDL_JoystickID id; int kind; char name[80]; XPad pad; LONG vibSent; DWORD vibAt; };
+struct Slot { SDL_GameController* gc; SDL_Joystick* js; SDL_JoystickID id; int kind; char name[80]; XPad pad; LONG vibSent; DWORD vibAt; LONG otherVib; DWORD otherAt; };
 static const int kMax = 8; static Slot s_slot[kMax]; static CRITICAL_SECTION s_cs;
 static XPad s_merged; static DWORD s_mergedPacket = 1; static bool s_any = false; static int s_last = -1;   // what the game sees, and who moved last
 static XVib s_vib; static LONG s_vibSeq = 0;
@@ -66,6 +66,7 @@ static void Open(int index) {
 static void Close(SDL_JoystickID id) {
     for (int i = 0; i < kMax; i++) if (s_slot[i].js && s_slot[i].id == id) {
         Slot old = s_slot[i]; if (s_last == i) s_last = -1; EnterCriticalSection(&s_cs); memset(&s_slot[i], 0, sizeof s_slot[i]); LeaveCriticalSection(&s_cs);
+        SplitPadGone(old.id);
         if (old.gc) SDL_GameControllerClose(old.gc); else SDL_JoystickClose(old.js);
         Log("Controller disconnected: %s", old.name);
         if (old.kind == g_padKind) for (int k = 0; k < kMax; k++) if (s_slot[k].js) { IconsFor(s_slot[k].kind, s_slot[k].name, "still connected"); break; }
@@ -147,7 +148,17 @@ static DWORD WINAPI PadThread(void*) {
         DWORD now = GetTickCount(); XPad all; memset(&all, 0, sizeof all); bool any = false;
         for (int i = 0; i < kMax; i++) {
             Slot& s = s_slot[i]; if (!s.js) continue;
-            XPad p; Read(s, p); any = true;
+            XPad p; Read(s, p);
+            SplitPadSeen(s.id, s.kind, s.name, &p);               // split screen's join screen sees every controller
+            int owner = SplitPadOwner(s.id);                       // -1: no split screen; else whose controller it is
+            if (owner >= 2) {                                      // another player's: to that player's copy, with its rumble
+                SplitPadOut(owner, s.kind, &p); WORD lo = 0, hi = 0; SplitRumbleFor(owner, &lo, &hi); LONG v = (LONG)lo << 16 | hi;
+                if (v != s.otherVib || (v && now - s.otherAt > 1000)) { s.otherVib = v; s.otherAt = now;
+                    if (s.gc) SDL_GameControllerRumble(s.gc, lo, hi, 2000); else SDL_JoystickRumble(s.js, lo, hi, 2000); }
+                s.pad = p; continue;
+            }
+            if (owner == 0) { s.pad = p; continue; }                // nobody's in this split screen
+            any = true;
             if (memcmp(&p, &s.pad, sizeof p)) {
                 if (Active(s.pad, p)) { if (s_last != i) { if (s_last >= 0 && s_slot[s_last].js) RumbleOff(s_slot[s_last]); s_last = i; s.vibSent = s_vibSeq - 1; }
                     IconsFor(s.kind, s.name, "in use"); }
@@ -160,7 +171,8 @@ static DWORD WINAPI PadThread(void*) {
             auto pick = [](SHORT& a, SHORT v) { if (abs(v) > abs(a)) a = v; }; pick(all.lx, p.lx); pick(all.ly, p.ly); pick(all.rx, p.rx); pick(all.ry, p.ry);
         }
         EnterCriticalSection(&s_cs); if (any != s_any || memcmp(&all, &s_merged, sizeof all)) { s_merged = all; s_mergedPacket++; } s_any = any; LeaveCriticalSection(&s_cs);
-        if (s_last < 0 || !s_slot[s_last].js) for (int i = 0; i < kMax; i++) if (s_slot[i].js) { s_last = i; break; }    // rumble goes to the pad in use
+        if (s_last >= 0 && SplitPadOwner(s_slot[s_last].id) > 1) s_last = -1;
+        if (s_last < 0 || !s_slot[s_last].js) for (int i = 0; i < kMax; i++) if (s_slot[i].js && SplitPadOwner(s_slot[i].id) <= 1 && SplitPadOwner(s_slot[i].id) != 0) { s_last = i; break; }    // rumble goes to the pad in use
         if (s_last >= 0) { Slot& s = s_slot[s_last]; LONG seq = s_vibSeq; bool on = s_vib.low || s_vib.high;
             if (seq != s.vibSent || (on && now - s.vibAt > 1000)) {     // repeat while on: SDL stops a rumble after the time given
                 s.vibSent = seq; s.vibAt = now;
@@ -173,23 +185,56 @@ static DWORD WINAPI PadThread(void*) {
 // ------------------------------------------------------------ what the game sees
 static bool Sdl() { return s_state == 1 && cfg.morePads; }   // can be switched off while playing: then the game's own XInput again
 volatile LONG g_padLookTick, g_mouseLookTick;
+// Split screen: the other players' copies keep the first pad slot connected (the game only looks for pads at launch)
+// and the mod can tap a button in it (to get past the title screen, for example).
+static bool s_keepPad; static WORD s_tap; static DWORD s_tapUntil; static DWORD s_packet = 5000;
+void PadKeepConnected(bool on) { s_keepPad = on; }
+void PadTap(WORD buttons, DWORD ms) { s_tap = buttons; s_tapUntil = GetTickCount() + ms; s_packet++; }
+#ifdef DIAG
+static XPad s_over; static DWORD s_overUntil; static DWORD s_overPacket = 1000;
+void PadOverride(WORD buttons, int lx, int ly, int rx, int ry, int lt, int rt, DWORD ms) {
+    XPad p = {}; p.b = buttons; p.lx = (SHORT)lx; p.ly = (SHORT)ly; p.rx = (SHORT)rx; p.ry = (SHORT)ry; p.lt = (BYTE)lt; p.rt = (BYTE)rt;
+    s_over = p; s_overPacket++; s_overUntil = GetTickCount() + ms; Log("pad override %04x for %lu ms", buttons, (unsigned long)ms);
+}
+#endif
+#ifdef DIAG
+static volatile LONG s_xgetCalls[4];
+#endif
 static DWORD WINAPI Hook_XGet(DWORD i, XState* s) {
     DWORD e;
-    if (!Sdl()) e = o_Get ? o_Get(i, s) : ERROR_DEVICE_NOT_CONNECTED;
+#ifdef DIAG
+    if (i < 4) { LONG c = InterlockedIncrement(&s_xgetCalls[i]); if (c == 1 || c == 100 || c == 10000) Log("XInputGetState(%lu) called %ld times", (unsigned long)i, c); }
+#endif
+#ifdef DIAG
+    if (i == 0 && s && s_overUntil) { if ((LONG)(GetTickCount() - s_overUntil) < 0) { s->packet = s_overPacket; s->pad = s_over; return ERROR_SUCCESS; } s_overUntil = 0; s_overPacket++; if (!s_keepPad) { s->packet = s_overPacket; memset(&s->pad, 0, sizeof s->pad); return ERROR_SUCCESS; } }
+#endif
+    if (SplitGuest()) {          // another player's copy: that player's own controller, from player 1's copy, and nothing else
+        e = ERROR_DEVICE_NOT_CONNECTED;
+        if (i == 0 && s && s_keepPad) { memset(s, 0, sizeof *s); s->packet = s_packet; e = ERROR_SUCCESS;
+            if (SplitIn* in = SplitNetInput(g_player)) if (in->kind == 2) { memcpy(&s->pad, (const void*)&in->pad, sizeof s->pad); s->packet += (DWORD)in->seq * 2;
+                if (cfg.buttonIcons == 0 && g_padKind != in->icons) InterlockedExchange(&g_padKind, in->icons); } }
+    }
+    else if (!Sdl()) e = o_Get ? o_Get(i, s) : ERROR_DEVICE_NOT_CONNECTED;
     else { e = ERROR_DEVICE_NOT_CONNECTED; if (i == 0 && s) { EnterCriticalSection(&s_cs); if (s_any) { s->packet = s_mergedPacket; s->pad = s_merged; e = ERROR_SUCCESS; } LeaveCriticalSection(&s_cs); } }
-    if (e == ERROR_SUCCESS && s && OverlayOpen()) memset(&s->pad, 0, sizeof s->pad);
+    if (i == 0 && s && e == ERROR_SUCCESS && s_tapUntil) { if ((LONG)(GetTickCount() - s_tapUntil) < 0) { s->pad.b |= s_tap; s->packet += 0x10000; } else { s_tapUntil = 0; s_packet++; } }
+    if (e == ERROR_SUCCESS && s && InputBlocked()) memset(&s->pad, 0, sizeof s->pad);
     if (e == ERROR_SUCCESS && s) { int x = s->pad.rx, y = s->pad.ry; if (x * x + y * y > 8689 * 8689) g_padLookTick = (LONG)GetTickCount(); }   // past the right stick's dead zone
     return e;
 }
 static DWORD WINAPI Hook_XSet(DWORD i, XVib* v) {
+    if (SplitGuest()) {          // rumble goes back to player 1's copy, which has the controller
+        if (i != 0 || !v || !s_keepPad) return ERROR_DEVICE_NOT_CONNECTED;
+        if (SplitIn* in = SplitNetInput(g_player)) InterlockedExchange(&in->rumble, (LONG)v->low << 16 | v->high); return ERROR_SUCCESS;
+    }
     if (!Sdl()) return o_Set ? o_Set(i, v) : ERROR_DEVICE_NOT_CONNECTED;
     if (i != 0 || !v || !s_any) return ERROR_DEVICE_NOT_CONNECTED;
     if (memcmp(v, &s_vib, sizeof *v)) { s_vib = *v; InterlockedIncrement(&s_vibSeq); }
     return ERROR_SUCCESS;
 }
 static DWORD WINAPI Hook_XCap(DWORD i, DWORD fl, XCaps* c) {
-    if (!Sdl()) return o_Cap ? o_Cap(i, fl, c) : ERROR_DEVICE_NOT_CONNECTED;
-    if (i != 0 || !c || !s_any) return ERROR_DEVICE_NOT_CONNECTED;
+    if (SplitGuest() && !(i == 0 && s_keepPad)) return ERROR_DEVICE_NOT_CONNECTED;
+    if (!Sdl() && !(i == 0 && s_keepPad)) return o_Cap ? o_Cap(i, fl, c) : ERROR_DEVICE_NOT_CONNECTED;
+    if (i != 0 || !c || (!s_any && !s_keepPad)) return ERROR_DEVICE_NOT_CONNECTED;
     memset(c, 0, sizeof *c); c->type = 1; c->sub = 1; c->pad.b = 0xF3FF; c->pad.lt = c->pad.rt = 255; c->pad.lx = c->pad.ly = c->pad.rx = c->pad.ry = 0x7FFF; c->vib.low = c->vib.high = 0xFFFF; return ERROR_SUCCESS;
 }
 #ifdef BENCH
@@ -223,6 +268,7 @@ void InstallPads(HMODULE exe) {
     InitializeCriticalSection(&s_cs); void *g = nullptr, *s = nullptr, *c = nullptr;
     bool ok = HookOrdinal(exe, "xinput1_3.dll", 2, (void*)Hook_XGet, &g) & HookOrdinal(exe, "xinput1_3.dll", 3, (void*)Hook_XSet, &s) & HookOrdinal(exe, "xinput1_3.dll", 4, (void*)Hook_XCap, &c);
     o_Get = (XGet_t)g; o_Set = (XSet_t)s; o_Cap = (XCap_t)c; if (!ok) { Log("Controller support unavailable"); s_state = -1; return; }
+    if (SplitGuest()) { s_state = -1; Log("Controllers: this player's own, passed on by player 1's copy"); return; }
     if (!cfg.morePads) { s_state = -1; Log("Controllers: the game's own XInput only (MorePads=0)"); return; }
     CloseHandle(CreateThread(nullptr, 0, PadThread, nullptr, 0, nullptr));
 }

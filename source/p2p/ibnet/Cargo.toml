@@ -1,0 +1,36 @@
+[package]
+name = "ibr_net"
+version = "1.0.0"
+edition = "2021"
+description = "Iron Brigade Reborn: world match list over Nostr relays (WSS 443) and player-to-player connections over iroh (QUIC, hole punching, HTTPS relay fallback)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+iroh = { version = "1.7", default-features = false, features = ["portmapper", "tls-ring"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
+tokio-tungstenite = { version = "0.27", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "1"
+rustls-native-certs = "0.8"   # 1.9.19: also trust the certificates the computer trusts (antivirus HTTPS scanning, company proxies)
+k256 = { version = "0.13", features = ["schnorr"] }
+sha2 = "0.10"
+hex = "0.4"
+futures = "0.3"
+serde_json = "1"
+rand = "0.8"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+
+# iroh, iroh-relay and n0-dns-resolver also build C libraries of their own, which are not needed here and do not
+# link for 32-bit Windows: the same crates with only their Rust library.
+[patch.crates-io]
+iroh = { path = "vendor/iroh" }
+iroh-relay = { path = "vendor/iroh-relay" }
+n0-dns-resolver = { path = "vendor/n0-dns-resolver" }

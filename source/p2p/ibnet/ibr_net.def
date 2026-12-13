@@ -1,0 +1,8 @@
+LIBRARY ibr_net
+EXPORTS
+    ibr_net_version
+    ibr_net_start
+    ibr_net_command
+    ibr_net_poll
+    ibr_net_stop
+    ibr_net_tunnel_peer

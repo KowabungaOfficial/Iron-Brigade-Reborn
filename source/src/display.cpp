@@ -53,7 +53,9 @@ static const LONG kFrame = WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZE
 // ------------------------------------------------------------ the game's window calls
 typedef LONG (WINAPI *SetWindowLongA_t)(HWND, int, LONG); static SetWindowLongA_t o_SetWindowLongA;
 typedef BOOL (WINAPI *SetWindowPos_t)(HWND, HWND, int, int, int, int, UINT); static SetWindowPos_t o_SetWindowPos;
+bool SplitGuestRect(RECT* r);
 static LONG WINAPI Hook_SetWindowLongA(HWND h, int i, LONG v) {
+    RECT gr; if (h && h == GameWindow() && SplitGuestRect(&gr)) { if (i == GWL_STYLE) v = WS_POPUP | (v & WS_VISIBLE); if (i == GWL_EXSTYLE) v |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW; }
     if (i == GWL_STYLE && h && h == GameWindow() && DisplayBorderless()) v = (v & ~kFrame) | WS_POPUP;
 #ifdef BENCH
     if (i == GWL_STYLE && h == GameWindow()) Log("game SetWindowLong style %08lx (borderless %d)", (unsigned long)v, DisplayBorderless());
@@ -61,7 +63,9 @@ static LONG WINAPI Hook_SetWindowLongA(HWND h, int i, LONG v) {
     return o_SetWindowLongA(h, i, v);
 }
 static BOOL WINAPI Hook_SetWindowPos(HWND h, HWND after, int x, int y, int cx, int cy, UINT f) {
-    RECT r; if (h && h == GameWindow() && DisplayBorderless() && MonitorRect(h, &r)) {
+    RECT r; if (h && h == GameWindow() && SplitGuestRect(&r)) {     // another player's copy: its part of the screen, behind player 1's
+        return o_SetWindowPos(h, HWND_BOTTOM, r.left, r.top, r.right - r.left, r.bottom - r.top, (f & ~(SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW)) | SWP_NOACTIVATE); }
+    if (h && h == GameWindow() && DisplayBorderless() && MonitorRect(h, &r)) {
         x = r.left; y = r.top; cx = r.right - r.left; cy = r.bottom - r.top; f &= ~(SWP_NOMOVE | SWP_NOSIZE); }
 #ifdef BENCH
     if (h == GameWindow()) Log("game SetWindowPos %d,%d %dx%d flags %x (borderless %d)", x, y, cx, cy, f, DisplayBorderless());
@@ -78,13 +82,18 @@ static UINT ModeRefresh(UINT w, UINT h) {
     for (int i = 0; list && i < n && i < 512; i++) { uint32_t* m = *(uint32_t**)(list + i * 28 + 0xc); if (m && m[0] == w && m[1] == h && m[2] > best && m[2] < 1000) best = m[2]; }
     return best;
 }
+static void StayWindowed(D3DPRESENT_PARAMETERS* p, HWND devWin, const char* when);
 void DisplayBeforeReset(void* pp, HWND devWin) {
     auto* p = (D3DPRESENT_PARAMETERS*)pp; HWND h = p->hDeviceWindow ? p->hDeviceWindow : devWin; RECT r;
+    StayWindowed(p, devWin, "the display stays");
+    { unsigned gw, gh; if (SplitWindowed(&gw, &gh)) { p->Windowed = TRUE; p->FullScreen_RefreshRateInHz = 0; p->BackBufferWidth = gw; p->BackBufferHeight = gh;
+        p->PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE; if (uint8_t* d = Device()) *(uint32_t*)(d + 0xbc) &= ~4u; } }
     if (s_on && p->Windowed && cfg.borderless && h && MonitorRect(h, &r)) {
         // Draw at the game's own resolution (its menus are laid out for it) and let the window scale it to the screen.
         uint8_t* g = Device(); UINT gw = g ? *(UINT*)(g + 0x108) : 0, gh = g ? *(UINT*)(g + 0x10c) : 0;
         bool ok = gw >= 320 && gh >= 200 && gw <= 16384 && gh <= 16384;
         p->BackBufferWidth = ok ? gw : r.right - r.left; p->BackBufferHeight = ok ? gh : r.bottom - r.top;
+        unsigned sw, sh; if (SplitViewHostSize(&sw, &sh)) { p->BackBufferWidth = sw; p->BackBufferHeight = sh; }   // split screen: player 1's part
         uint8_t* d = Device(); s_vsyncLive = d && (*(uint32_t*)(d + 0xbc) & 1);       // the game's VSync setting, which it only uses in fullscreen
         p->PresentationInterval = s_vsyncLive ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_IMMEDIATE;
     }
@@ -96,8 +105,23 @@ void DisplayBeforeReset(void* pp, HWND devWin) {
     if (uint8_t* ren = Renderer()) { int f = Fit(Wanted(), w, hh); if (*(int*)(ren + 0xdc) != f) { *(int*)(ren + 0xdc) = f; Log(f > 1 ? "Supersampling %dx" : "Supersampling off", f); } s_ssaaLive = f; }
 }
 
+// The device is made in a window from the start when the window will be borderless anyway: the game would otherwise
+// take the screen for itself first, and while one copy of the game has taken the screen no other copy can draw.
+// The same when the game later asks for fullscreen (a save's own video setting, applied after it loads).
+static void StayWindowed(D3DPRESENT_PARAMETERS* p, HWND devWin, const char* when) {
+    HWND h = p->hDeviceWindow ? p->hDeviceWindow : devWin; RECT r;
+    if (s_on && cfg.borderless && !p->Windowed && !SplitGuest() && h && MonitorRect(h, &r)) {
+        p->Windowed = TRUE; p->FullScreen_RefreshRateInHz = 0;
+        if (uint8_t* d = Device()) *(uint32_t*)(d + 0xbc) &= ~4u;
+        Log("Borderless window: %s in a window, not fullscreen", when);
+    }
+}
+void DisplayBeforeCreate(void* pp, HWND devWin) { StayWindowed((D3DPRESENT_PARAMETERS*)pp, devWin, "the device starts"); DisplayBeforeReset(pp, devWin); }
+
 // ------------------------------------------------------------ requests from the menus, carried out on the game's thread
 void DisplaySetBorderless(bool on) { InterlockedExchange(&s_wantBorderless, on ? 1 : 0); }
+static volatile LONG s_wantRebuild;
+void DisplayRequestRebuild() { InterlockedExchange(&s_wantRebuild, 1); }     // draw again at the size split screen wants
 static int ModeIndex(uint8_t* w) {
     int n = *(int*)(w + 0x69c), i = *(int*)(w + 0x6a8); if (i < 0 || i >= n) i = *(int*)(w + 0x6ac);
     return i >= 0 && i < n ? i : -1;
@@ -154,6 +178,7 @@ void DisplayPump() {
         if (on) { if (full) Switch(); else { Restyle(true); Rebuild(w); } Log("Borderless window on"); }
         else if (was) { Restyle(false); Switch(); Log("Borderless window off: back to fullscreen"); }
     }
+    if (s_wantRebuild && InterlockedExchange(&s_wantRebuild, 0)) { Rebuild(w); Log("Display rebuilt for split screen"); }
     // keep a borderless window covering its screen (after the screen's resolution changes, for example)
     static DWORD last; static int tries; DWORD t = GetTickCount();
     if (DisplayBorderless() && t - last > 1000) { last = t; HWND h = GameWindow(); RECT r, wr;

@@ -1,13 +1,16 @@
-IRON BRIGADE REBORN 3.3.6
+IRON BRIGADE REBORN 3.4.0
 =========================
 
 INSTALL
 1. Open the folder that contains IronBrigade.exe.
-2. Copy dinput8.dll into it, next to IronBrigade.exe.
+2. Copy dinput8.dll and ibr_net.dll into it, next to IronBrigade.exe.
+   (ibr_net.dll is only for online play: the world list, invite codes
+   and P2P.)
 3. Start the game.
 
-No game files are changed. To uninstall, delete dinput8.dll
-(and IronBrigadeReborn.ini / IronBrigadeReborn.log, which it creates).
+No game files are changed. To uninstall, delete dinput8.dll and
+ibr_net.dll (and IronBrigadeReborn.ini / IronBrigadeReborn.log, which
+it creates).
 
 WHERE THE OPTIONS ARE
 Help & Options > Settings & Controls
@@ -24,14 +27,17 @@ Help & Options > Settings & Controls
   on if your first look was downwards.)
 - Upload Error Reports is hidden to make room.
 - Display Settings: subtitles, brightness, resolution, fullscreen,
-  BORDERLESS WINDOW, VSync, shadows, SSAO, FXAA, bloom on/off.
+  BORDERLESS WINDOW, VSync, shadows, SSAO, FXAA, TAA, bloom on/off.
 - GRAPHICS OPTIONS: frame rate, frame rate counter, supersampling,
-  draw distance, object detail, shadow distance, grass, grass distance,
-  texture filter.
-- GRAPHICS OPTIONS > MORE OPTIONS: bloom strength, depth of field,
-  vignette, color grading, fog, button icons, more pads on/off, and three
-  one-click presets.
-Motion blur and chromatic aberration are not in this game.
+  texture filter, shadow quality, shadow distance, draw distance, object
+  detail, grass, grass distance, grass brightness.
+- GRAPHICS OPTIONS > MORE OPTIONS: fog, smoke and dust, bloom strength,
+  depth of field, vignette, color grading, button icons, more pads on/off,
+  and three one-click presets.
+- Dragging a slider all the way to the right gives its maximum.
+Motion blur, chromatic aberration and lens flares are not in this game
+(the glow around muzzle flashes, fires and engines is part of those
+effects, and Bloom has its own switch and strength).
 
 BORDERLESS WINDOW
 - The game fills the screen without a frame, so switching to other
@@ -48,6 +54,20 @@ SUPERSAMPLING
 - Changes apply right away (the screen goes black for a moment).
 - The -ssaa2x and -ssaa4x launch options still work while it is OFF.
 
+TAA (DISPLAY SETTINGS, OFF BY DEFAULT)
+- Temporal anti-aliasing: each frame is drawn from a camera nudged by
+  less than a pixel and blended with the frames before it, so edges and
+  thin things (grass, railings, wires) stop crawling and shimmering.
+- Moving things don't leave trails: each pixel is followed back to where
+  it was a frame ago, and only colors its neighbours could have had are
+  blended in. After a camera cut it starts over.
+- Works alone or with FXAA and supersampling, in any mix. With
+  supersampling it blends after the picture is scaled down to your
+  screen's size.
+- It can make the picture a little softer. The HUD and menus are not
+  affected. At 4K with 4X supersampling the game still ran at 120 fps
+  with TAA on.
+
 THE SLIDERS (100 = the game's original)
 - Draw distance: higher keeps smaller objects visible further away.
 - Object detail: higher keeps full-detail models and materials further away.
@@ -58,6 +78,24 @@ THE SLIDERS (100 = the game's original)
 These scale the game's own settings for each level, so the game's changes
 during missions and cutscenes still happen.
 
+SHADOW QUALITY
+- HIGH draws the sun's shadows on a map twice as fine as the game's
+  (2432 instead of 1216 texels across, for each of its two shadow
+  cascades). It shows most in distant shadows, which Shadow distance
+  stretches over a larger area. The soft edges of shadows are the game's
+  own shadow filtering and stay soft.
+- Takes effect the next time the game starts.
+- Finer maps are not offered: the game is a 32-bit program and runs out
+  of memory with them at 4K with 4X supersampling.
+
+SMOKE AND DUST
+- OFF hides smoke and dust clouds: smoke over fires and in the sky, dust
+  kicked up by the trench and by explosions. Fire, sparks, flashes and
+  the Tubes' electricity stay.
+- Fog has its own switch. Smoke and dust are drawn at full resolution
+  (with supersampling, at the supersampled size), and the game's own
+  particle and texture quality settings are already at their highest.
+
 GRASS DISTANCE
 - ORIGINAL: each kind of grass stops at its own short distance, as in the
   original game.
@@ -65,6 +103,38 @@ GRASS DISTANCE
   around you.
 - Further grass costs frame rate. In testing at 4K with 4X supersampling,
   120 fps became about 105 on VERY FAR and about 67 on MAXIMUM.
+
+GRASS BRIGHTNESS (GRAPHICS OPTIONS, UNDER GRASS DISTANCE)
+- The game lights its grass without shadows, so on sunny maps it is much
+  brighter than the ground it grows from. The mod draws it at 50% by
+  default; 100% is the game's own brightness (ORIGINAL LOOK sets 100%).
+  Also in the F10 panel.
+
+SPLIT SCREEN (2 TO 4 PLAYERS ON ONE PC)
+1. Pick SPLIT SCREEN in the title screen's main menu (under Start Game).
+   From the ship, go back to the title screen first.
+2. Each player presses A on their controller, or Enter on the keyboard to
+   play with the keyboard and mouse. The first to join is player 1.
+   B or Esc leaves again. Y or Tab: two players one above the other, or
+   side by side. Three or four players get quarters.
+3. Start or Space starts. The game goes back to the title screen for a
+   moment and comes back split.
+- To stop: Help & Options > END SPLIT SCREEN (there only while split
+  screen is on), then Start or Space.
+- Each extra player plays in a copy of the game of their own, hidden behind
+  player 1's and joined to player 1's co-op game through a link inside the
+  mod. No internet, Steam lobby or second account is needed, and it works
+  with Steam in offline mode (Steam itself still has to be running).
+- Each extra player keeps their own progress, in
+  %APPDATA%\Doublefine\IronBrigade Reborn\Player 2 (3, 4). The first time
+  it starts as a copy of player 1's.
+- The game only allows co-op after the tutorial: player 1's save needs to
+  be past it.
+- Cutscenes and videos fill the whole screen in every layout.
+- Sound comes from player 1's copy only.
+- The other copies use player 1's settings with supersampling at most 2X.
+  Every player is a whole copy of the game: four players at 4K need a
+  strong PC, and lower supersampling helps most.
 
 FIRST LAUNCH
 - Display Settings > Resolution: pick 3840x2160 with the highest Hz listed.
@@ -106,11 +176,47 @@ BUTTON ICONS
 
 OFFLINE
 Single-player needs no internet, and neither does this mod. The game's
-own Steam check is untouched.
+own Steam check is untouched. Online play uses the internet only when
+you host or join a game.
 
 ONLINE CO-OP
-Everyone must use this mod at the same frame rate, or set it to 30.
-Otherwise the games will go out of step. Co-op has not been tested.
+Players host games themselves: no server to rent. F10 > ONLINE >
+NETWORK picks how (saved as NetworkMode in IronBrigadeReborn.ini):
+- INTERNET (default): a listen server. The host's game is the server
+  everyone connects to. The router is asked to open port 28650 (UPnP);
+  if it can't, players connect through P2P instead.
+- P2P: no router ports needed. Players connect through both routers, or
+  through a relay behind strict firewalls.
+- YOUR NETWORK (LAN): only players on your own network.
+- STEAM: the game's own Steam co-op, as it always was.
+Hosting: go to the ship. In F10 > Online, tick PUBLIC to be on the world
+list (on YOUR NETWORK: your network's list), or press LET OTHER PLAYERS
+JOIN for an invite-only game. Both give an 8-letter invite code
+(ABCD-EFGH) to share, and your address on your network.
+Joining: from your own ship, F10 > Online: type the invite code or an
+address (192.168.1.20, or 203.0.113.5:28650) and press JOIN, or press
+FIND GAMES for the world list and your network's games. Then it is the
+game's own co-op: the host picks the mission, everyone readies up.
+- Everyone needs this mod at the same frame rate (or 30). Otherwise the
+  games go out of step.
+- The world list and invite codes go through public Nostr relays, P2P
+  through iroh (and its public relays when no direct path is found).
+- WINDOWS FIREWALL: when Windows asks about Iron Brigade, choose Allow
+  (Private and Public). If Cancel was pressed before, Windows blocks
+  players from reaching a game you host; F10 > Online says so. Fix:
+  Windows Security > Firewall & network protection > Allow an app
+  through firewall > Change settings, tick Private and Public for the
+  ironbrigade.exe in your game folder. Until then, players can still
+  join you through P2P.
+- STEAM EMULATORS: a copy of the game running the Goldberg Steam
+  emulator's steam_api.dll can only reach your own network unless
+  steam_settings\disable_lan_only.txt is next to it. F10 > Online has an
+  ALLOW INTERNET button that creates it; restart the game afterwards.
+- Online play is off while split screen is on. Steam overlay invites only
+  work on the STEAM setting; elsewhere, share the invite code.
+- Tested with two copies of the game on one PC (by address, by invite
+  code through P2P, from the world list and the network list, and a
+  mission played together); not yet between two PCs over the internet.
 
 IF SOMETHING GOES WRONG
 - Below your chosen rate at 4K: set grass distance to ORIGINAL or FAR,
@@ -130,5 +236,6 @@ IF SOMETHING GOES WRONG
 
 LICENCES
 Iron Brigade Reborn is MIT licensed (LICENSE). SDL 2 and the SDL Game
-Controller DB are used under the zlib licence, Dear ImGui under MIT
-(THIRD-PARTY-NOTICES.txt).
+Controller DB are used under the zlib licence, Dear ImGui under MIT.
+ibr_net.dll is built from iroh, tokio, rustls and other Rust crates, each
+under its own licence (THIRD-PARTY-NOTICES.txt lists them all).

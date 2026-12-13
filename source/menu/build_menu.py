@@ -2,46 +2,7 @@
 # Compiles menu.py and writes ../src/menu_data.h (only new tags; nothing from the game's own file is included)
 import re,ast,struct,sys,os
 os.chdir(os.path.dirname(os.path.abspath(__file__)))   # paths below are relative to menu/
-def S(s): return b'\0'+s.encode()+b'\0'
-def op(c,d=b''): return bytes([c])+(struct.pack('<H',len(d))+d if c>=0x80 else b'')
-push=lambda d: op(0x96,d)
-class C:
-    def __init__(s): s.loc=set()
-    def const(s,v):
-        if v is None: return push(b'\x02')
-        if v is True or v is False: return push(b'\x05'+bytes([v]))
-        if isinstance(v,int): return push(b'\x07'+struct.pack('<i',v))
-        if isinstance(v,float): x=struct.pack('<d',v); return push(b'\x06'+x[4:]+x[:4])
-        return push(S(v))
-    def e(s,n):
-        if isinstance(n,ast.Constant): return s.const(n.value)
-        if isinstance(n,ast.Name): return push(S(n.id))+op(0x1C)
-        if isinstance(n,ast.Attribute): return s.e(n.value)+push(S(n.attr))+op(0x4E)
-        if isinstance(n,ast.List): return b''.join(s.e(x) for x in reversed(n.elts))+s.const(len(n.elts))+op(0x42)
-        if isinstance(n,ast.BinOp): return s.e(n.left)+s.e(n.right)+op({ast.Add:0x47,ast.Sub:0x0B,ast.Mult:0x0C}[type(n.op)])
-        if isinstance(n,ast.UnaryOp) and isinstance(n.op,ast.Not): return s.e(n.operand)+op(0x12)
-        if isinstance(n,ast.Compare): return s.e(n.left)+s.e(n.comparators[0])+op({ast.Eq:0x49,ast.Lt:0x48,ast.Gt:0x67}[type(n.ops[0])])
-        if isinstance(n,ast.Call):
-            a=b''.join(s.e(x) for x in reversed(n.args))+s.const(len(n.args))
-            if isinstance(n.func,ast.Attribute): return a+s.e(n.func.value)+push(S(n.func.attr))+op(0x52)
-            return a+push(S(n.func.id))+op(0x3D)
-        raise SystemExit('expr '+ast.dump(n))
-    def st(s,n,infn):
-        if isinstance(n,ast.Assign):
-            t=n.targets[0]
-            if isinstance(t,ast.Attribute): return s.e(t.value)+push(S(t.attr))+s.e(n.value)+op(0x4F)
-            return push(S(t.id))+s.e(n.value)+op(0x3C)
-        if isinstance(n,ast.Expr): return s.e(n.value)+op(0x17)
-        if isinstance(n,ast.Return): return s.e(n.value)+op(0x3E)
-        if isinstance(n,ast.FunctionDef):
-            b=s.body(n.body,True); h=b'\0'+struct.pack('<H',len(n.args.args))+b''.join(a.arg.encode()+b'\0' for a in n.args.args)+struct.pack('<H',len(b))
-            return push(S(n.name))+op(0x9B,h)+b+op(0x3C)          # local variable = function
-        if isinstance(n,ast.If):
-            t=s.body(n.body,infn); f=s.body(n.orelse,infn) if n.orelse else b''
-            if f: t+=op(0x99,struct.pack('<h',len(f)))
-            return s.e(n.test)+op(0x12)+op(0x9D,struct.pack('<h',len(t)))+t+f
-        raise SystemExit('stmt '+ast.dump(n))
-    def body(s,b,infn): return b''.join(s.st(x,infn) for x in b)
+from ascomp import S,op,push,C
 class W:
     def __init__(s): s.b=''
     def u(s,v,n): s.b+=format(v&((1<<n)-1),'0%db'%n) if n else ''
@@ -55,7 +16,7 @@ P6,P7,INIT,PANEL,PANEL1,PANEL6,PANEL7=900,901,902,906,907,908,909
 exec(open('layout.py').read())
 def y(t,k): return SLOTS[k]+OFF[t]
 # ROW(TOG,5) in menu.py stands for where a toggle goes in row 5
-src=re.sub(r'ROW\((\w+),\s*(\d)\)',lambda m:repr(round(y(globals()[m.group(1)],int(m.group(2))),2)),open('menu.py').read())
+src=re.sub(r'ROW\((\w+),\s*(\d+)\)',lambda m:repr(round(y(globals()[m.group(1)],int(m.group(2))),2)),open('menu.py').read()).replace('LOWER',repr(LOWER))
 code=C().body(ast.parse(src).body,False)
 def bits(vals):                      # signed values packed with one shared width (as SWF records want)
     n=max(1,max(abs(v).bit_length() for v in vals)+1); return n
@@ -78,16 +39,22 @@ def place_m(depth,ch,sx,sy,tx,ty,clip=None):  # PlaceObject2 with a scaled matri
     return tag(26,bytes([0x46 if clip else 6])+struct.pack('<HH',depth,ch)+w.out()+(struct.pack('<H',clip) if clip else b''))
 def cut(depth,x0,y0,x1,y1,dx,dy):    # a copy of the art moved by (dx,dy), shown only inside (x0,y0)-(x1,y1)
     return place_m(depth,MASK,(x1-x0)/222,(y1-y0)/8,x0,y0+MASK_DY,clip=depth+1)+place_m(depth+1,BG,1,1,dx,dy)
-def mkpanel(cid,first=None):         # background, any column-line patch from row `first` down, then the strip
-    d=place(1,BG,0,0)
-    if first is not None: d+=cut(2,DIV_X-DIV_W/2,LINES[first],DIV_X+DIV_W/2,LINES[10]+6,DIV_SHIFT,0)
-    d+=cut(4,23,STRIP_Y0,487,STRIP_Y1,0,STRIP_Y0-STRIP_SRC)
+def mkpanel(cid,first=None,rows=10,buttons=()):  # background, any column-line patch from row `first` down, the strip,
+    d=place(1,BG,0,0)                               # and rows under the art's ten (`buttons`: those that hold a
+    if first is not None: d+=cut(2,DIV_X-DIV_W/2,LINES[first],DIV_X+DIV_W/2,LINES[10]+6,DIV_SHIFT,0)   # full-width button,
+    d+=cut(4,23,STRIP_Y0,487,STRIP_Y1,0,STRIP_Y0-STRIP_SRC)                                           # so no column line)
+    h=LINES[10]-LINES[9]
+    for k in range(10,rows):
+        dy=(k-9)*h; dep=6+(k-10)*4
+        d+=cut(dep,23,LINES[k]-0.5,487,LINES[k+1]+1,0,dy)
+        if k in buttons: d+=cut(dep+2,DIV_X-DIV_W/2,LINES[k]-0.5,DIV_X+DIV_W/2,LINES[k+1]+1,DIV_SHIFT,dy)
     return tag(39,struct.pack('<HH',cid,1)+d+tag(1,b'')+tag(0,b''))
-panel=mkpanel(PANEL)+mkpanel(PANEL1,5)+mkpanel(PANEL6,9)+mkpanel(PANEL7,7)
+panel=mkpanel(PANEL,None,11)+mkpanel(PANEL1,5)+mkpanel(PANEL6,None,12,(11,))+mkpanel(PANEL7,8,11,(10,))
 defs=page(P6,ROWS6,PANEL6)+page(P7,ROWS7,PANEL7)
 places=place(360,P6,-23,0,'page6')+place(365,P7,-23,0,'page7')
-# Display page (sprite 88): the composite background, no "ADVANCED" heading, Borderless Window under Fullscreen.
-p3=remove(1)+place(1,PANEL,0,0)+remove(103)+place(120,TOG,53,y(TOG,4),'gp_borderless')
+# Display page (sprite 88): the composite background with an eleventh row, no "ADVANCED" heading, Borderless Window
+# under Fullscreen, TAA under the game's own anti-aliasing.
+p3=remove(1)+place(1,PANEL,0,0)+remove(103)+place(120,TOG,53,y(TOG,4),'gp_borderless')+place(123,TOG,53,y(TOG,9),'gp_taa')
 # Settings & Controls (sprite 98): the composite background, Controller Sensitivity, and the Graphics Options button.
 p1=remove(1)+place(1,PANEL1,0,0)+place(121,SLI,53,y(SLI,3),'gp_padsens')+place(122,BTN,0,y(BTN,9),'gp_graphics')
 init=tag(39,struct.pack('<HH',INIT,0)+tag(0,b''))+tag(59,struct.pack('<H',INIT)+code+b'\0')

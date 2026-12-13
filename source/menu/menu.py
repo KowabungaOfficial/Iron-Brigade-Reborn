@@ -79,30 +79,34 @@ P.gpButton = gpButton
 def gpFill():
     this.gpSliderPlain(this.page1.gp_padsens, 19, "CONTROLLER SENSITIVITY", 3, 12)
     this.gpToggle(this.page3.gp_borderless, 18, "BORDERLESS WINDOW")
+    this.gpToggle(this.page3.gp_taa, 24, "TAA")
     a = this.page6
     a.h0.text = "GRAPHICS"
     this.gpChoice(a.r0, 1, "FRAME RATE", ["30 FPS", "60 FPS", "90 FPS", "120 FPS", "144 FPS", "165 FPS", "240 FPS"])
     this.gpToggle(a.r1, 2, "SHOW FRAME RATE")
     this.gpChoice(a.r2, 17, "SUPERSAMPLING", ["OFF", "2X", "4X"])
-    this.gpSlider(a.r3, 12, "DRAW DISTANCE", 50, 400)
-    this.gpSlider(a.r4, 13, "OBJECT DETAIL", 50, 400)
+    this.gpChoice(a.r3, 9, "TEXTURE FILTER", ["STANDARD", "2X", "4X", "8X", "16X"])
+    this.gpChoice(a.r4, 21, "SHADOW QUALITY", ["ORIGINAL", "HIGH"])
     this.gpSlider(a.r5, 11, "SHADOW DISTANCE", 50, 300)
-    this.gpSlider(a.r6, 14, "GRASS", 0, 100)
-    this.gpChoice(a.r7, 20, "GRASS DISTANCE", ["ORIGINAL", "FAR", "VERY FAR", "MAXIMUM"])
-    this.gpChoice(a.r8, 9, "TEXTURE FILTER", ["STANDARD", "2X", "4X", "8X", "16X"])
-    this.gpButton(a.r9, "MORE OPTIONS", "gpMore")
+    this.gpSlider(a.r6, 12, "DRAW DISTANCE", 50, 400)
+    this.gpSlider(a.r7, 13, "OBJECT DETAIL", 50, 400)
+    this.gpSlider(a.r8, 14, "GRASS", 0, 100)
+    this.gpChoice(a.r9, 20, "GRASS DISTANCE", ["ORIGINAL", "FAR", "VERY FAR", "MAXIMUM"])
+    this.gpSlider(a.r10, 23, "GRASS BRIGHTNESS", 20, 100)
+    this.gpButton(a.r11, "MORE OPTIONS", "gpMore")
     b = this.page7
     b.h0.text = "MORE OPTIONS"
-    this.gpSlider(b.r0, 10, "BLOOM", 0, 200)
-    this.gpToggle(b.r1, 3, "DEPTH OF FIELD")
-    this.gpToggle(b.r2, 4, "VIGNETTE")
-    this.gpToggle(b.r3, 6, "COLOR GRADING")
-    this.gpToggle(b.r4, 7, "FOG")
-    this.gpChoice(b.r5, 16, "BUTTON ICONS", ["AUTOMATIC", "XBOX", "PLAYSTATION"])
-    this.gpToggle(b.r6, 15, "MORE PADS")
-    this.gpButton(b.r7, "PRESET: CLEAN IMAGE", "gpClean")
-    this.gpButton(b.r8, "PRESET: ORIGINAL LOOK", "gpOriginal")
-    this.gpButton(b.r9, "PRESET: HIGHEST QUALITY", "gpHighest")
+    this.gpToggle(b.r0, 7, "FOG")
+    this.gpToggle(b.r1, 22, "SMOKE AND DUST")
+    this.gpSlider(b.r2, 10, "BLOOM", 0, 200)
+    this.gpToggle(b.r3, 3, "DEPTH OF FIELD")
+    this.gpToggle(b.r4, 4, "VIGNETTE")
+    this.gpToggle(b.r5, 6, "COLOR GRADING")
+    this.gpChoice(b.r6, 16, "BUTTON ICONS", ["AUTOMATIC", "XBOX", "PLAYSTATION"])
+    this.gpToggle(b.r7, 15, "MORE PADS")
+    this.gpButton(b.r8, "PRESET: CLEAN IMAGE", "gpClean")
+    this.gpButton(b.r9, "PRESET: ORIGINAL LOOK", "gpOriginal")
+    this.gpButton(b.r10, "PRESET: HIGHEST QUALITY", "gpHighest")
 P.gpFill = gpFill
 
 def gpClean():
@@ -125,7 +129,8 @@ P.gpMore = gpMore
 P.gpOpen = gpOpen
 
 # Settings & Controls: ten rows on the shared background, Upload Error Reports (it reported to a server that is gone)
-# left out. Display: Borderless Window under Fullscreen, every row centred on its band.
+# left out. Display: Borderless Window under Fullscreen and TAA under the game's own anti-aliasing, every row centred
+# on its band.
 def initControls():
     this.gp_initControls()
     p = this.page1
@@ -147,7 +152,7 @@ def initControls():
     q.shadowmapping._y = ROW(TOG,6)
     q.ssao._y = ROW(TOG,7)
     q.fxaa._y = ROW(TOG,8)
-    q.bloom._y = ROW(TOG,9)
+    q.bloom._y = ROW(TOG,10)
     this.gpButton(p.gp_graphics, "GRAPHICS OPTIONS", "gpOpen")
     this.gpFill()
 P.initControls = initControls
@@ -169,6 +174,7 @@ def setupMenuControls():
     l3.push(q.shadowmapping)
     l3.push(q.ssao)
     l3.push(q.fxaa)
+    l3.push(q.gp_taa)
     l3.push(q.bloom)
     if this.iPage == 3:
         if this.m_bIsGamepad == False:
@@ -176,8 +182,8 @@ def setupMenuControls():
             if this.m_bOptionsChanged: l3.push(this.saveButton)
     a = this.page6
     b = this.page7
-    la = [a.r0, a.r1, a.r2, a.r3, a.r4, a.r5, a.r6, a.r7, a.r8, a.r9]
-    lb = [b.r0, b.r1, b.r2, b.r3, b.r4, b.r5, b.r6, b.r7, b.r8, b.r9]
+    la = [a.r0, a.r1, a.r2, a.r3, a.r4, a.r5, a.r6, a.r7, a.r8, a.r9, a.r10, a.r11]
+    lb = [b.r0, b.r1, b.r2, b.r3, b.r4, b.r5, b.r6, b.r7, b.r8, b.r9, b.r10]
     if this.m_bIsGamepad == False:
         if this.iPage == 6: la.push(this.backButton)
         if this.iPage == 7: lb.push(this.backButton)
@@ -187,8 +193,23 @@ def setupMenuControls():
     _global.Options.OptionsControl.setupMenu(lb, True)
 P.setupMenuControls = setupMenuControls
 
+# The Graphics page's twelfth row reaches down to the Back button and the controller hint bar: on the mod's pages both
+# sit lower.
+def gpLower(on):
+    if this.gpBackY == None:
+        this.gpBackY = this.backButton._y
+        this.gpHintY = this.hintbar._y
+    if on:
+        this.backButton._y = this.gpBackY + LOWER
+        this.hintbar._y = this.gpHintY + LOWER
+    else:
+        this.backButton._y = this.gpBackY
+        this.hintbar._y = this.gpHintY
+P.gpLower = gpLower
+
 def gotoPage(page):
     this.gp_gotoPage(page)
+    this.gpLower(page > 5)
     this.page6._visible = page == 6
     this.page7._visible = page == 7
     if page > 5:
@@ -214,7 +235,7 @@ def exitToMenu():
         this.gpSet(41, 0)
         if this.iPage == 7:
             this.gotoPage(6)
-            _global.g_Navigator.SetCurrentFocus(this.page6.r9)
+            _global.g_Navigator.SetCurrentFocus(this.page6.r11)
         else:
             this.gotoPage(1)
             _global.g_Navigator.SetCurrentFocus(this.page1.gp_graphics)

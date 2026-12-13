@@ -1,4 +1,9 @@
-source/deps/
+source/deps
 source/out/
 *.log
 *.ini
+source/p2p/ibnet/target/
+source/menu/__pycache__/
+split0_dll
+main.lib
+source/main.lib
