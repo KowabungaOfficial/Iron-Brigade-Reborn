@@ -40,7 +40,7 @@ Features
 
 - **High frame rate:** 30, 60, 90, 120 (default), 144, 165 or 240 fps, with the game's
   simulation running at the same rate and at normal speed.
-- **Resolution and view:** 4K and every other mode your screen offers; FOV slider up to 120.
+- **Resolution and view:** 4K and every other mode your screen offers; FOV slider up to 120, with the reticle moving lower as the FOV widens.
 - **Borderless window:** the game fills the screen without a frame, at your desktop
   resolution, so switching to other windows is instant. VSync works there too. Alt+Enter
   and the game's own Fullscreen setting switch between it and fullscreen.
@@ -141,6 +141,10 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.3.4**
+- The reticle sits lower at wide FOV settings, so it isn't up near the horizon at 120. It moves with the FOV: nothing changes at the default 79, and at 120 it sits about a sixth of the screen height lower. Your shots still land inside it, because the game aims through the reticle. A FOV change made during a mission applies from the next mission or reload (the HUD places its reticle when it starts).
+- The log now notes each time the reticle is hidden or shown, and what did it, to help track down reports of the reticle disappearing.
 
 **3.3.3**
 - Fixed: after pausing, loading or a checkpoint, moving things in missions could look choppy. The game draws a frame each time either of two clocks ticks: its game clock, and a second one that keeps the pause screen moving. A pause or load let the two drift apart, so the game also drew frames with nothing new in them (120 updates spread unevenly over 130 to 240 frames a second). The mod now keeps the two in step, so every frame shows one game update again.

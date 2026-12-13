@@ -1,4 +1,4 @@
-IRON BRIGADE REBORN 3.3.3
+IRON BRIGADE REBORN 3.3.4
 =========================
 
 INSTALL
@@ -12,6 +12,8 @@ No game files are changed. To uninstall, delete dinput8.dll
 WHERE THE OPTIONS ARE
 Help & Options > Settings & Controls
 - FOV: the slider's right end is 120 degrees.
+  Above the default 79 the reticle moves lower, and the guns still aim
+  where it points.
 - Display Settings > MORE GRAPHICS OPTIONS:
   frame rate, frame rate counter, borderless window, supersampling,
   texture filter, bloom strength, depth of field, vignette.

@@ -196,8 +196,80 @@ static float Aspect() {
     float w = *(uint16_t*)(bb + 0x20), h = *(uint16_t*)(bb + 0x22);
     return (w > 0 && h > 0) ? w / h : 16.0f / 9.0f;
 }
-extern "C" float __cdecl Fov_FromMenu(float h) { return HorizontalToVertical(h < 30 ? 30 : h > 150 ? 150 : h, Aspect()); }
+static float r_menuFov = 0;                                     // the FOV last picked in a menu this run
+extern "C" float __cdecl Fov_FromMenu(float h) { return r_menuFov = HorizontalToVertical(h < 30 ? 30 : h > 150 ? 150 : h, Aspect()); }
 extern "C" float __cdecl Fov_ToMenu(float v)   { return VerticalToHorizontal(v < 10 ? 10 : v > 150 ? 150 : v, Aspect()); }
+
+// ---------------------------------------------------------------- reticle height (September build)
+// The trench's reticle sits at a fixed spot on the screen (the "ReticleLocation" of its controller, 30% from the top), and
+// the game aims through that spot: it turns the spot into a ray with the camera's own projection. With a wider FOV the
+// same spot points further above the camera's view, so the reticle ends up high and the guns aim far away. Above the
+// default FOV, move the spot down, halfway towards where the same aiming angle as at the default FOV would put it.
+// The HUD places its reticle once, when its Flash movie starts (the movie only reads the position on its first update).
+// So both the reticle on screen and the aim use the FOV of that moment; a new FOV applies from the next HUD start.
+extern "C" { uintptr_t t_setRetBack, t_showBack; }
+static float r_placedFov = 0;                                   // FOV setting when the HUD last placed its reticle
+static float SettingVFov() {                                    // the FOV setting: vertical degrees, as the menu stores it
+    // A FOV picked in the main menu reaches the mission's player only after its HUD has started, so prefer the value
+    // last picked in a menu (the game's own "set FOV" always goes through Fov_FromMenu).
+    if (r_menuFov > 1 && r_menuFov < 179) return r_menuFov;
+    uint8_t* g = *(uint8_t**)(0xd6214c + g_delta); uint8_t* s = g ? *(uint8_t**)(g + 0x14) : nullptr;
+    float v = s ? *(float*)(s + 0x16c) : 0; return v > 1 && v < 179 ? v : 0;
+}
+static float AdjustReticleY(float y0, float v) {
+    float def = HorizontalToVertical(79.0f, Aspect());          // the default FOV: 79 across
+    if (!(v > def + 0.05f) || !(y0 > 0.02f && y0 < 0.98f)) return y0;
+    double ndc0 = (0.5 - y0) * 2, same = ndc0 * tan(def * M_PI / 360.0) / tan(v * M_PI / 360.0);
+    return (float)(0.5 - (ndc0 + 0.55 * (same - ndc0)) / 2);
+}
+// SetReticlePos(hud, x, y): every time the HUD reticle gets placed.
+extern "C" float __cdecl ReticleSet(uint8_t*, float, float y, uint32_t, uint8_t*) {
+    float v = SettingVFov(); if (v > 0) r_placedFov = v;
+    float a = AdjustReticleY(y, r_placedFov);
+    static float lastIn = -1, lastOut = -1;
+    if (y != lastIn || a != lastOut) { lastIn = y; lastOut = a; Log("Reticle placed at %.3f of the screen height (FOV %.1f; the game's spot is %.3f)", a, r_placedFov, y); }
+    return a;
+}
+NAKED Stub_SetRet() { __asm__(
+    "pushad\n push dword ptr [esp+8]\n push dword ptr [esp+36]\n push dword ptr [esp+52]\n push dword ptr [esp+52]\n push dword ptr [esp+52]\n"
+    "call _ReticleSet\n add esp, 20\n fstp dword ptr [esp+44]\n popad\n"
+    "push ecx\n push ebp\n mov ebp, dword ptr [esp+12]\n jmp dword ptr [_t_setRetBack]\n"); }
+// Replaces "mov edx,[ebx+0x138]" where the controller (ebx) turns the reticle spot into its aim ray, every update.
+extern "C" float __cdecl ReticleAimY(uint8_t* comp) {
+    return AdjustReticleY(*(float*)(comp + 0x138), r_placedFov > 0 ? r_placedFov : SettingVFov());
+}
+NAKED Stub_AimY() { __asm__(
+    "pushad\n sub esp, 128\n movups [esp], xmm0\n movups [esp+16], xmm1\n movups [esp+32], xmm2\n movups [esp+48], xmm3\n"
+    "movups [esp+64], xmm4\n movups [esp+80], xmm5\n movups [esp+96], xmm6\n movups [esp+112], xmm7\n"
+    "push ebx\n call _ReticleAimY\n add esp, 4\n fstp dword ptr [esp+148]\n"
+    "movups xmm0, [esp]\n movups xmm1, [esp+16]\n movups xmm2, [esp+32]\n movups xmm3, [esp+48]\n"
+    "movups xmm4, [esp+64]\n movups xmm5, [esp+80]\n movups xmm6, [esp+96]\n movups xmm7, [esp+112]\n add esp, 128\n popad\n ret\n"); }
+// SetShowReticle(hud in eax, show): log when the reticle is hidden or shown again, by which code, and the HUD's own state
+// (+24c: HUD shown, +e0[0]: the reticle switch that level scripts set with ShowComponent).
+extern "C" void __cdecl ReticleShowLog(uint8_t* hud, uint32_t show, uint32_t ret) {
+    static uint8_t* lastHud; static int last = -1; int s = (show & 0xff) != 0;
+    if (hud != lastHud || s != last) {
+        lastHud = hud; last = s; uint8_t* sw = hud ? *(uint8_t**)(hud + 0xe0) : nullptr;
+        Log("Reticle %s (by %06x; HUD %s, script switch %s)", s ? "shown" : "hidden", (unsigned)(ret - g_delta),
+            hud && hud[0x24c] ? "on" : "off", sw ? (sw[0] ? "on" : "off") : "?");
+    }
+}
+NAKED Stub_ShowRet() { __asm__(
+    "pushad\n push dword ptr [esp+32]\n push dword ptr [esp+40]\n push dword ptr [esp+36]\n call _ReticleShowLog\n add esp, 12\n popad\n"
+    "push ebx\n mov ebx, dword ptr [esp+8]\n push esi\n jmp dword ptr [_t_showBack]\n"); }
+static void PatchReticle() {
+    if (g_build != 9) return;
+    static const uint8_t aim[] = { 0x8b,0x93,0x38,0x01,0x00,0x00 }, setp[] = { 0x51,0x55,0x8b,0x6c,0x24,0x0c }, showp[] = { 0x53,0x8b,0x5c,0x24,0x08,0x56 };
+    uint8_t *a = (uint8_t*)(0x4103f7 + g_delta), *s = (uint8_t*)(0x46ce20 + g_delta), *h = (uint8_t*)(0x46cf40 + g_delta), *c = (uint8_t*)(0x418b60 + g_delta);
+    if (memcmp(a, aim, 6) || memcmp(s, setp, 6) || memcmp(h, showp, 6) || c[0] != 0xe8 || (uintptr_t)(c + 5) + *(int32_t*)(c + 1) != (uintptr_t)s) {
+        Log("Reticle height left as it was (code does not match)"); return; }
+    t_setRetBack = (uintptr_t)s + 6; t_showBack = (uintptr_t)h + 6;
+    uint8_t b[6] = { 0xe8, 0, 0, 0, 0, 0x90 };
+    *(int32_t*)(b + 1) = (int32_t)((uintptr_t)Stub_AimY - ((uintptr_t)a + 5)); Poke((uintptr_t)a, b, 6);
+    b[0] = 0xe9; *(int32_t*)(b + 1) = (int32_t)((uintptr_t)Stub_SetRet - ((uintptr_t)s + 5)); Poke((uintptr_t)s, b, 6);
+    *(int32_t*)(b + 1) = (int32_t)((uintptr_t)Stub_ShowRet - ((uintptr_t)h + 5)); Poke((uintptr_t)h, b, 6);
+    Log("Reticle follows the FOV");
+}
 
 // ---------------------------------------------------------------- native "Options" screen open/closed
 static int (__cdecl* o_ShowOptions)(void*);
@@ -397,6 +469,7 @@ bool ApplyPatches(HMODULE exe) {
         uint32_t h = (uint32_t)(uintptr_t)Hook_ShowOptions; Poke(VA(0xb3d066), &h, 4);
         s_pCascadeEnd = (float*)VA(0xd040a4); if (*s_pCascadeEnd == 228.0f) s_cascadeEnd = 228.0f; else Log("Shadow distance unavailable");
         g_gfxPatched = true; Log("Effects, FOV and menu hooks installed");
+        PatchReticle();
     } else snprintf(g_status, sizeof g_status, "Effect controls unavailable: %s", g_why);
 
     // frame rate
