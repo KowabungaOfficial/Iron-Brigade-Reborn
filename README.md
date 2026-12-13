@@ -27,7 +27,7 @@ file is changed, and it works offline.
 Installation
 -------
 
-1. Download `Iron-Brigade-Reborn-3.3.zip` from the [Releases](../../releases) page
+1. Download the zip from the latest release on the [Releases](../../releases) page
    (or `dinput8.dll` from this page).
 2. Copy `dinput8.dll` into the folder that contains `IronBrigade.exe`.
 3. Start the game. In Display Settings, pick your resolution with the highest Hz listed.
@@ -140,6 +140,11 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.3.1**
+- Fixed: Show Frame Rate, the F10 panel, supersampling, texture filtering and PlayStation button icons stopped working a moment after the game started. Windows' Direct3D rewrites the game's function table after every display change, which unhooked the mod; it now hooks back in right away.
+- Fixed: supersampling no longer makes the screen reset over and over, and F10 no longer freezes the controls behind a panel you can't see.
+- The title screen, videos and loading screens now run at your chosen frame rate instead of 1000+ fps.
 
 **3.3**
 - Borderless window option. It runs at your desktop resolution, keeps VSync, and switches with Alt+Enter.

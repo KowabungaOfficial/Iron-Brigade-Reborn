@@ -1,5 +1,5 @@
-IRON BRIGADE REBORN 3.3
-=======================
+IRON BRIGADE REBORN 3.3.1
+=========================
 
 INSTALL
 1. Open the folder that contains IronBrigade.exe.

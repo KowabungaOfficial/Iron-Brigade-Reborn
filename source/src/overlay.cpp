@@ -10,6 +10,17 @@ typedef HRESULT (WINAPI *SetSamplerState_t)(IDirect3DDevice9*, DWORD, D3DSAMPLER
 static CreateDevice_t o_CreateDevice; static Reset_t o_Reset; static Present_t o_Present; static SetSamplerState_t o_SetSamplerState;
 
 static HWND s_hwnd; static WNDPROC o_WndProc;
+// Windows' d3d9.dll keeps each device's function table inside the device and writes it afresh after a display reset (a
+// few frames later, not during the reset itself), which takes the hooks below out. HookDevice puts them back: after
+// every reset, and from the game's main loop on every pass. s_dev is the game's device; the game creates one and keeps
+// it until it quits, and the main loop has stopped by the time it is released.
+static IDirect3DDevice9* volatile s_dev;
+static void* s_real[128];                   // Direct3D's own function behind each hooked slot
+static int s_depth[128];                    // a hook already running on this call path: a hook installed by another
+                                            // program after ours that calls ours again then reaches Direct3D directly
+struct Reentry { int i; bool again; Reentry(int k) : i(k) { again = ++s_depth[k] > 1; } ~Reentry() { --s_depth[i]; } };
+static volatile LONG s_resync = 0;          // hooks were put back: re-read the sampler states the game set meanwhile
+static void HookDevice(IDirect3DDevice9* d);
 static CRITICAL_SECTION s_cs;
 static bool s_ui = false, s_open = false, s_dirty = false;
 static UINT s_w = 0, s_h = 0, s_maxAniso = 1;
@@ -49,6 +60,7 @@ static void SetOpen(bool o) {
 }
 static LRESULT CALLBACK Hook_WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     bool keyMsg = m == WM_KEYDOWN || m == WM_SYSKEYDOWN || m == WM_KEYUP || m == WM_SYSKEYUP;
+    if (m == WM_DESTROY) s_dev = nullptr;          // the game is closing: stop looking at its device
 #ifdef BENCH
     if (m == WM_KEYDOWN && w == VK_F12) { b_skip = b_skip == 2 ? 0 : 2; Log("interface only %d", (int)b_skip); return 0; }
     if (m == WM_KEYDOWN && w == VK_F11) { b_skip = !b_skip; Log("draw calls %s", b_skip ? "skipped" : "on"); return 0; }
@@ -103,12 +115,14 @@ static void SendAniso(IDirect3DDevice9* d, DWORD s) {
     o_SetSamplerState(d, s, D3DSAMP_MINFILTER, force ? (DWORD)D3DTEXF_ANISOTROPIC : s_min[s]);
 }
 static HRESULT WINAPI Hook_SetSamplerState(IDirect3DDevice9* d, DWORD s, D3DSAMPLERSTATETYPE t, DWORD v) {
+    Reentry r(69); if (r.again) return ((SetSamplerState_t)s_real[69])(d, s, t, v);
     if (s >= 16 || (t != D3DSAMP_MINFILTER && t != D3DSAMP_MIPFILTER && t != D3DSAMP_MAXANISOTROPY)) return o_SetSamplerState(d, s, t, v);
     if (t == D3DSAMP_MINFILTER) s_min[s] = v; else if (t == D3DSAMP_MAXANISOTROPY) s_an[s] = v; else { s_mip[s] = v; o_SetSamplerState(d, s, t, v); }
     SendAniso(d, s); return D3D_OK;
 }
 typedef HRESULT (WINAPI *SetTexture_t)(IDirect3DDevice9*, DWORD, IDirect3DBaseTexture9*); static SetTexture_t o_SetTexture;
 static HRESULT WINAPI Hook_SetTexture(IDirect3DDevice9* d, DWORD s, IDirect3DBaseTexture9* t) {
+    Reentry r(65); if (r.again) return ((SetTexture_t)s_real[65])(d, s, t);
 #ifdef BENCH
     if (b_texLog > 0 && t) { static void* seen[512]; static int ns = 0; int k = 0; while (k < ns && seen[k] != t) k++; if (k == ns && ns < 512) { seen[ns++] = t; b_texLog--; IDirect3DTexture9* x = nullptr; D3DSURFACE_DESC sd = {}; if (SUCCEEDED(t->QueryInterface(IID_IDirect3DTexture9, (void**)&x)) && x) { x->GetLevelDesc(0, &sd); x->Release(); } Log("tex stage %lu %p %ux%u fmt %d", s, t, sd.Width, sd.Height, (int)sd.Format); } }
 #endif
@@ -117,7 +131,24 @@ static HRESULT WINAPI Hook_SetTexture(IDirect3DDevice9* d, DWORD s, IDirect3DBas
     if (s < 16 && t) { bool c = t->GetLevelCount() > 1; if (c != s_chain[s]) { s_chain[s] = c; SendAniso(d, s); } }
     return h;
 }
+// After a gap with the hook out, the game may have set filters that the cache above does not know about. Read them back,
+// except where the device still holds what SendAniso put there.
+static void ResyncSamplers(IDirect3DDevice9* d) {
+    const int af = AfLevel();
+    for (DWORD s = 0; s < 16; s++) {
+        bool force = af && s_chain[s] && s_mip[s] != D3DTEXF_NONE && (s_min[s] == D3DTEXF_LINEAR || s_min[s] == D3DTEXF_ANISOTROPIC);
+        DWORD mn = 0, mp = 0, an = 0; IDirect3DBaseTexture9* t = nullptr;
+        if (FAILED(d->GetSamplerState(s, D3DSAMP_MINFILTER, &mn)) || FAILED(d->GetSamplerState(s, D3DSAMP_MIPFILTER, &mp)) ||
+            FAILED(d->GetSamplerState(s, D3DSAMP_MAXANISOTROPY, &an))) continue;
+        if (mn != (force ? (DWORD)D3DTEXF_ANISOTROPIC : s_min[s])) s_min[s] = mn;
+        if (an != (force ? (DWORD)af : s_an[s])) s_an[s] = an;
+        s_mip[s] = mp;
+        if (SUCCEEDED(d->GetTexture(s, &t))) { s_chain[s] = t && t->GetLevelCount() > 1; if (t) t->Release(); }
+    }
+    s_afLive = -1;
+}
 static void RefreshAf(IDirect3DDevice9* d) {
+    if (s_resync && InterlockedExchange(&s_resync, 0)) ResyncSamplers(d);
     if (s_afLive == AfLevel()) return;
     s_afLive = AfLevel(); for (DWORD i = 0; i < 16; i++) SendAniso(d, i);
 }
@@ -260,6 +291,7 @@ static void Measure() {
     static LARGE_INTEGER fq, last; static int n = 0; static uint32_t t0 = 0; static double sinceLog = 0; LARGE_INTEGER now; QueryPerformanceCounter(&now);
     if (!fq.QuadPart) { QueryPerformanceFrequency(&fq); last = now; return; }
     n++; double s = (double)(now.QuadPart - last.QuadPart) / fq.QuadPart; if (s < .5) return;
+    if (s > 2) { n = 0; last = now; return; }      // frames were not reaching this hook (a reset, a long load): start over
     uint32_t t = g_gfxPatched ? WorldTicks() : 0; g_fps = (float)(n / s); g_tps = t >= t0 ? (float)((t - t0) / s) : 0; t0 = t; n = 0; last = now;
     
 #ifdef BENCH
@@ -267,7 +299,19 @@ static void Measure() {
 #endif
     sinceLog += s; if (sinceLog >= 10) { sinceLog = 0; Log("%.1f fps, %.1f updates/s", g_fps, g_tps); }
 }
+// While no world is running (title screen, videos, loading) nothing paces the frames, so they would be drawn as fast as
+// the card allows, a thousand or more a second. Hold them at the chosen rate there too.
+static void PaceIdle() {
+    static LARGE_INTEGER fq, next; LARGE_INTEGER now;
+    if (!g_simPatched || g_activeRate <= 0 || g_tps >= 1.0f) { next.QuadPart = 0; return; }   // g_tps: world updates per second, from Measure
+    if (!fq.QuadPart) QueryPerformanceFrequency(&fq);
+    QueryPerformanceCounter(&now); const LONGLONG period = fq.QuadPart / g_activeRate;
+    if (!next.QuadPart || now.QuadPart - next.QuadPart > period * 4) { next.QuadPart = now.QuadPart + period; return; }
+    while (now.QuadPart < next.QuadPart) { if (next.QuadPart - now.QuadPart > fq.QuadPart / 700) Sleep(1); else YieldProcessor(); QueryPerformanceCounter(&now); }
+    next.QuadPart += period;
+}
 static HRESULT WINAPI Hook_Present(IDirect3DDevice9* d, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
+    Reentry re(17); if (re.again) return ((Present_t)s_real[17])(d, a, b, w, r);
 #ifdef BENCH
     if (b_statLeft > 0) { b_sumD += b_fd; b_sumP += b_fp; if (--b_statLeft == 0) Log("stats: %.0f draws, %.0f primitives per frame (%ld frames)", b_sumD / b_statN, b_sumP / b_statN, b_statN); }
     b_fd = 0; b_fp = 0; BenchAf(d);
@@ -295,17 +339,35 @@ static HRESULT WINAPI Hook_Present(IDirect3DDevice9* d, const RECT* a, const REC
         } else s_qn = 0;
         LeaveCriticalSection(&s_cs); bb->Release();
     }
+    PaceIdle();
     return o_Present(d, a, b, w, r);
 }
 static void LogMode(const char* what, const D3DPRESENT_PARAMETERS* p) {
     Log("%s: %ux%u %s, refresh %u Hz, vsync %s", what, p->BackBufferWidth, p->BackBufferHeight, p->Windowed ? "windowed" : "fullscreen", p->FullScreen_RefreshRateInHz, p->PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE ? "off" : "on");
 }
 static HRESULT WINAPI Hook_Reset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* p) {
+    Reentry re(16); if (re.again) return ((Reset_t)s_real[16])(d, p);
     DisplayBeforeReset(p, s_hwnd);
     EnterCriticalSection(&s_cs); if (s_ui) ImGui_ImplDX9_InvalidateDeviceObjects(); HRESULT h = o_Reset(d, p); ResetSamplers(); LeaveCriticalSection(&s_cs);
+    HookDevice(d);
     if (SUCCEEDED(h)) LogMode("Display mode", p); else Log("Display mode change failed: %08lx", (unsigned long)h);
     return h;
 }
+static void HookDevice(IDirect3DDevice9* d) {
+    struct Slot { int i; void* mine; void** orig; };
+    const Slot k[] = { { 16, (void*)Hook_Reset, (void**)&o_Reset }, { 17, (void*)Hook_Present, (void**)&o_Present },
+                       { 65, (void*)Hook_SetTexture, (void**)&o_SetTexture }, { 69, (void*)Hook_SetSamplerState, (void**)&o_SetSamplerState } };
+    void** v = *(void***)d; bool again = false;
+    for (const Slot& x : k) if (v[x.i] != x.mine) {
+        if (!s_real[x.i]) s_real[x.i] = v[x.i]; else again = true;
+        *x.orig = v[x.i]; WritePtr(&v[x.i], x.mine);
+    }
+    if (again) {
+        static bool told; if (!told) { told = true; Log("Direct3D rewrote its function table after a display change: hooks put back (logged once)"); }
+        InterlockedExchange(&s_resync, 1);
+    }
+}
+void OverlayKeepHooks() { if (IDirect3DDevice9* d = s_dev) HookDevice(d); }     // game thread, every main-loop pass
 static HRESULT WINAPI Hook_CreateDevice(IDirect3D9* o, UINT ad, D3DDEVTYPE ty, HWND w, DWORD fl, D3DPRESENT_PARAMETERS* p, IDirect3DDevice9** out) {
     fl &= ~D3DCREATE_PUREDEVICE;                   // a pure device cannot report its state, which the panel must restore
     { D3DCAPS9 c; if (SUCCEEDED(o->GetDeviceCaps(ad, ty, &c))) DisplayDeviceCaps(c.MaxTextureWidth, c.MaxTextureHeight); }
@@ -313,11 +375,10 @@ static HRESULT WINAPI Hook_CreateDevice(IDirect3D9* o, UINT ad, D3DDEVTYPE ty, H
     HRESULT h = o_CreateDevice(o, ad, ty, w, fl, p, out);
     if (FAILED(h) || !out || !*out) { Log("CreateDevice failed: %08lx", (unsigned long)h); return h; }
     LogMode("Display mode", p); D3DCAPS9 c; if (SUCCEEDED(o->GetDeviceCaps(ad, ty, &c)) && (c.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC)) s_maxAniso = c.MaxAnisotropy;
-    void** v = *(void***)*out; ResetSamplers();
-    if (v[16] != (void*)Hook_Reset)           { o_Reset = (Reset_t)v[16]; WritePtr(&v[16], (void*)Hook_Reset); }
-    if (v[17] != (void*)Hook_Present)         { o_Present = (Present_t)v[17]; WritePtr(&v[17], (void*)Hook_Present); }
-    if (v[65] != (void*)Hook_SetTexture)      { o_SetTexture = (SetTexture_t)v[65]; WritePtr(&v[65], (void*)Hook_SetTexture); }
-    if (v[69] != (void*)Hook_SetSamplerState) { o_SetSamplerState = (SetSamplerState_t)v[69]; WritePtr(&v[69], (void*)Hook_SetSamplerState); }
+    ResetSamplers(); HookDevice(*out); s_dev = *out;
+#ifdef BENCH
+    void** v = *(void***)*out;
+#endif
 #ifdef BENCH
     if (v[23] != (void*)H23) { o23 = (D23)v[23]; WritePtr(&v[23], (void*)H23); o28 = (D28)v[28]; WritePtr(&v[28], (void*)H28); o29 = (D29)v[29]; WritePtr(&v[29], (void*)H29); }
     o81 = (D81)v[81]; WritePtr(&v[81], (void*)H81); o82 = (D82)v[82]; WritePtr(&v[82], (void*)H82); o83 = (D83)v[83]; WritePtr(&v[83], (void*)H83);
