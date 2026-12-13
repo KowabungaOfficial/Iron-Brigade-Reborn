@@ -144,6 +144,7 @@ Changelog
 
 **3.3.3**
 - Fixed: after pausing, loading or a checkpoint, moving things in missions could look choppy. The game draws a frame each time either of two clocks ticks: its game clock, and a second one that keeps the pause screen moving. A pause or load let the two drift apart, so the game also drew frames with nothing new in them (120 updates spread unevenly over 130 to 240 frames a second). The mod now keeps the two in step, so every frame shows one game update again.
+- Fixed: scripted camera moves, like the pan from your pilot to behind the trench after picking a pilot, ran at 30 frames a second. The game posed the camera at whole frames of a 30-frames-a-second camera track, so at 120 the camera held still for four frames and then jumped. It now poses the camera at the exact time on every update.
 
 **3.3.2**
 - Button icons on Automatic switch as soon as a controller is plugged in, not only once you press something on it, and switch to the controller that is left when one is unplugged.

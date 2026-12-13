@@ -150,6 +150,42 @@ NAKED Stub_WeaponReady() { __asm__(                  // ecx = weapon, answer in 
     "movups xmm4, [esp+64]\n movups xmm5, [esp+80]\n movups xmm6, [esp+96]\n movups xmm7, [esp+112]\n"
     "add esp, 128\n pop edx\n pop ecx\n ret\n"); }
 
+// ---------------------------------------------------------------- scripted camera moves
+// Scripted camera moves (the pan after picking a pilot, mission intros) play a recorded camera track. The game turns the
+// time into a whole frame of that track (time x 30, rounded down) and poses the camera there. At 30 updates a second
+// that was a new frame every update; at 120 four updates in a row land on the same frame, so the camera stands still
+// for four frames and then jumps. The track itself can be posed at any time, so pose it at the exact time instead.
+// September build only (addresses below are that build's; the May build is left as it was).
+extern "C" { uintptr_t t_camEval; }
+extern "C" float __cdecl CamTrackTime(uint8_t* wrapper, uint8_t* ctrl, int frame) {
+    uint8_t* track = *(uint8_t**)(wrapper + 8);
+    int n = ((int(__thiscall*)(void*))(*(void***)track)[8])(track);         // frames in the track
+    if (n <= 1) return 0.0f;
+    float exact = (float)frame;
+    float f = *(float*)(ctrl + 0x1248) * 29.999998f + 0.005f;              // the game's own frame number, unrounded
+    float frac = f - (float)(frame - *(int*)(ctrl + 0x1300));               // +1300: the frame the move starts at
+    if (frac > 0.0f && frac < 1.0f && frame < n - 1) { exact += frac; if (exact > (float)(n - 1)) exact = (float)(n - 1); }
+    return exact / (float)(n - 1) * *(float*)(track + 0xc);                 // +c: track length in seconds
+}
+// Replaces "call PoseAtFrame": eax = pose out, esi = track, ebx = camera controller, [esp+4] = whole frame.
+NAKED Stub_CamTrack() { __asm__(
+    "push edi\n mov edi, eax\n"
+    "push dword ptr [esp+8]\n push ebx\n push esi\n call _CamTrackTime\n add esp, 12\n"
+    "sub esp, 4\n fstp dword ptr [esp]\n push esi\n call dword ptr [_t_camEval]\n"
+    "mov eax, dword ptr [esp+8]\n mov dword ptr [edi], eax\n pop edi\n ret 4\n"); }
+static void PatchCameraTracks() {
+    if (g_build != 9) return;
+    uint8_t* at = (uint8_t*)(0x7bd0f5 + g_delta);
+    static const uint8_t before[] = { 0x57, 0x8d, 0x44, 0x24, 0x44 }, rate[] = { 0xd8, 0x0d, 0x5c, 0xed, 0xc1, 0x00 };
+    bool ok = !memcmp(at - 5, before, 5) && at[0] == 0xe8 && (uintptr_t)(at + 5) + *(int32_t*)(at + 1) == 0x7c0180 + g_delta &&
+              !memcmp((uint8_t*)(0x7bd0a6 + g_delta), rate, 2) && *(uint32_t*)(0x7bd0a8 + g_delta) == 0xc1ed5c + g_delta &&
+              *(uint32_t*)(0x7bd0dc + g_delta) == 0x1300 && *(uint32_t*)(0x7bd07f + g_delta) == 0x1248;
+    if (!ok) { Log("Scripted camera moves left as they were (code does not match)"); return; }
+    t_camEval = 0x7c0040 + g_delta;
+    uint8_t b[5] = { 0xe8 }; *(int32_t*)(b + 1) = (int32_t)((uintptr_t)Stub_CamTrack - ((uintptr_t)at + 5)); Poke((uintptr_t)at, b, 5);
+    Log("Scripted camera moves follow every update");
+}
+
 // ---------------------------------------------------------------- FOV
 float HorizontalToVertical(float h, float a) { return (float)(2.0 * atan(tan(h * M_PI / 360.0) / a) * 180.0 / M_PI); }
 float VerticalToHorizontal(float v, float a) { return (float)(2.0 * atan(tan(v * M_PI / 360.0) * a) * 180.0 / M_PI); }
@@ -368,7 +404,7 @@ bool ApplyPatches(HMODULE exe) {
     if (cfg.frameRate == 30) PutJmp(0x4abce0, (void*)Stub_WeaponReady);
 #endif
     if (cfg.frameRate == 30) Log("Frame rate left at the original 30");
-    else if (g_gfxPatched && PatchSim(cfg.frameRate)) { g_simPatched = true; g_activeRate = cfg.frameRate; Log("Simulation and rendering set to %d Hz", g_activeRate); }
+    else if (g_gfxPatched && PatchSim(cfg.frameRate)) { g_simPatched = true; g_activeRate = cfg.frameRate; Log("Simulation and rendering set to %d Hz", g_activeRate); PatchCameraTracks(); }
     else if (!g_status[0]) snprintf(g_status, sizeof g_status, "Frame rate left at 30: %s", g_why);
     return g_gfxPatched;
 }
