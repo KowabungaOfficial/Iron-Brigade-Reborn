@@ -21,7 +21,7 @@ void ApplyPreset(int n) {
     if (n == 3) { cfg.drawDistance = 2; cfg.lodDistance = 2; cfg.shadowDistance = 2; cfg.grass = 1; cfg.grassReach = 3; cfg.shadowRes = 1; cfg.anisotropy = 16; return; }
     if (n != 4) d.padSens = cfg.padSens;           // presets leave the controller alone; Restore Defaults resets it
     d.frameRate = cfg.frameRate; d.menuKey = cfg.menuKey; d.showFps = cfg.showFps; d.morePads = cfg.morePads; d.buttonIcons = cfg.buttonIcons; d.borderless = cfg.borderless; d.splitLayout = cfg.splitLayout;
-    if (n == 2) { d.dof = d.vignette = 1; d.anisotropy = 0; }
+    if (n == 2) { d.dof = d.vignette = 1; d.anisotropy = 0; d.grassBright = 100; }
     cfg = d;
 }
 static float GetValue(int id) {

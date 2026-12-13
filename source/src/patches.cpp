@@ -424,6 +424,14 @@ static void DiagPump() {
         else if (!strcmp(op, "lag")) { extern void SplitNetTestLag(DWORD); unsigned ms = 0; sscanf(line, "%*s %u", &ms); SplitNetTestLag(ms); }
         else if (!strcmp(op, "keep")) { extern void SplitNetTestKeep(bool); int on = 1; sscanf(line, "%*s %d", &on); SplitNetTestKeep(on != 0); }
         else if (!strcmp(op, "offline")) { extern void SplitNetTestOffline(bool); int on = 1; sscanf(line, "%*s %d", &on); SplitNetTestOffline(on != 0); }
+        else if (!strcmp(op, "cfg")) { char k[32] = ""; float v = 0; sscanf(line, "%*s %31s %f", k, &v); int i = (int)v;
+            if (!strcmp(k, "grassreach")) cfg.grassReach = i; else if (!strcmp(k, "grass")) cfg.grass = v; else if (!strcmp(k, "bloom")) cfg.bloomStrength = v;
+            else if (!strcmp(k, "fog")) cfg.fog = i; else if (!strcmp(k, "shadowres")) cfg.shadowRes = i; else if (!strcmp(k, "ssaa")) cfg.ssaa = i;
+            else if (!strcmp(k, "smoke")) cfg.smoke = i; else if (!strcmp(k, "grade")) cfg.colorGrade = i; else if (!strcmp(k, "dof")) cfg.dof = i;
+            else if (!strcmp(k, "shadow")) cfg.shadowDistance = v; else if (!strcmp(k, "draw")) cfg.drawDistance = v; else if (!strcmp(k, "lod")) cfg.lodDistance = v;
+            Log("cmd cfg %s = %g", k, v); }
+        else if (!strcmp(op, "audio")) { extern void AudioSessionsLog(); AudioSessionsLog(); }
+        else if (!strcmp(op, "grassdim")) { float k = 1; sscanf(line, "%*s %f", &k); cfg.grassBright = (int)(k * 100 + .5f); Log("cmd grass brightness %d%%", cfg.grassBright); }
         else if (!strcmp(op, "exit")) { Log("cmd exit"); TerminateProcess(GetCurrentProcess(), 0); }
         else if (!strcmp(op, "where")) { extern int GameWorld(); Log("cmd where: world %d", GameWorld()); }
         else if (!strcmp(op, "testpad")) { extern void SplitTestPad(int, WORD, DWORD); int id = 7; unsigned b = 0x1000, ms = 200; sscanf(line, "%*s %d %x %u", &id, &b, &ms); SplitTestPad(-id, (WORD)b, ms); Log("cmd test pad %d buttons %04x", id, b); }
@@ -795,8 +803,14 @@ bool ApplyPatches(HMODULE exe) {
         s_pCascadeEnd = (float*)VA(0xd040a4); if (*s_pCascadeEnd == 228.0f) s_cascadeEnd = 228.0f; else Log("Shadow distance unavailable");
         g_gfxPatched = true; Log("Effects, FOV and menu hooks installed");
         PatchReticle();
+#ifdef DIAG
+        { char fl[MAX_PATH], buf[256] = ""; snprintf(fl, sizeof fl, "%s\\ibflags.txt", ModDir()); if (FILE* f = fopen(fl, "rb")) { fread(buf, 1, sizeof buf - 1, f); fclose(f); }
+          if (!strstr(buf, "nograss")) PatchGrass(); else Log("test: grass reach not patched");
+          if (!strstr(buf, "nogrid")) PatchGrassGrid(); else Log("test: grass grid not patched"); }
+#else
         PatchGrass();
         PatchGrassGrid();
+#endif
     } else snprintf(g_status, sizeof g_status, "Effect controls unavailable: %s", g_why);
 
     // frame rate

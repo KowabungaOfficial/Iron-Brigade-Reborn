@@ -5,6 +5,9 @@
 // 1's, the size of their part of the screen. Videos and cutscenes are shown full screen: the view shows player 1's
 // picture alone, and the other copies are muted meanwhile.
 #include "common.h"
+#include <mmdeviceapi.h>
+#include <audiopolicy.h>
+#include <propsys.h>
 #include <string.h>
 #include <stdio.h>
 
@@ -226,6 +229,79 @@ void SplitGuestPump() {                  // main thread, the other copies
     static bool said; char r[16];
     if (GameLua("if profile.GetFXVolume() > 0 or profile.GetMusicVolume() > 0 or profile.GetVoiceVolume() > 0 then profile.SetFXVolume(0) profile.SetMusicVolume(0) profile.SetVoiceVolume(0) end return 'ok'", r, sizeof r) && !said) {
         said = true; Log("Split screen: this copy's volume is off (player 1's copy plays the sound)"); }
+}
+
+// ------------------------------------------------------------ player 1's sound (any copy started on its own)
+// Windows remembers each program's own volume (the Volume Mixer), and every copy of the game is the same program. A
+// test build of split screen once turned the other copies down there, which Windows then kept for the game itself, so
+// the game could start silent. Player 1's copy looks once: if Windows has the game at nothing or muted, it is turned
+// back up (the game's own volume settings are left as they are). The game's volumes are logged on the ship.
+static void DeviceName(IMMDevice* dev, wchar_t* out, int cap) {     // "Speakers (Realtek Audio)" and the like
+    IPropertyStore* ps = nullptr; if (FAILED(dev->OpenPropertyStore(STGM_READ, &ps))) return;
+    static const PROPERTYKEY kName = { { 0xa45c254e, 0xdf1c, 0x4efd, { 0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0 } }, 14 };   // PKEY_Device_FriendlyName
+    PROPVARIANT v; PropVariantInit(&v);
+    if (SUCCEEDED(ps->GetValue(kName, &v)) && v.vt == VT_LPWSTR && v.pwszVal) { wcsncpy(out, v.pwszVal, cap - 1); out[cap - 1] = 0; }
+    PropVariantClear(&v); ps->Release();
+}
+static wchar_t s_devName[128] = L"?"; static float s_devVol = -1; static BOOL s_devMute;
+static bool MixerVolume(float* level, BOOL* muted, bool restore) {
+    HRESULT ci = CoInitializeEx(nullptr, COINIT_MULTITHREADED); bool ok = false;
+    IMMDeviceEnumerator* en = nullptr; IMMDevice* dev = nullptr; IAudioSessionManager* sm = nullptr; ISimpleAudioVolume* v = nullptr;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), (void**)&en)) &&
+        SUCCEEDED(en->GetDefaultAudioEndpoint(eRender, eConsole, &dev)) && (DeviceName(dev, s_devName, 128), true) &&
+        SUCCEEDED(dev->Activate(__uuidof(IAudioSessionManager), CLSCTX_ALL, nullptr, (void**)&sm)) &&
+        SUCCEEDED(sm->GetSimpleAudioVolume(nullptr, FALSE, &v)) && SUCCEEDED(v->GetMasterVolume(level)) && SUCCEEDED(v->GetMute(muted))) {
+        ok = true;
+        if (restore && (*muted || *level < 0.01f)) { v->SetMute(FALSE, nullptr); v->SetMasterVolume(1.0f, nullptr); }
+    }
+    if (v) v->Release(); if (sm) sm->Release(); if (dev) dev->Release(); if (en) en->Release();
+    if (SUCCEEDED(ci)) CoUninitialize();
+    return ok;
+}
+#ifdef DIAG
+#include <endpointvolume.h>
+struct IMeter : IUnknown { virtual HRESULT STDMETHODCALLTYPE GetPeakValue(float* peak) = 0; };       // IAudioMeterInformation
+static const GUID kIidMeter = { 0xC02216F6, 0x8C67, 0x4B5B, { 0x9D, 0x00, 0xD0, 0x08, 0xE7, 0x3E, 0x00, 0x64 } };
+void AudioSessionsLog() {                // test builds: every program playing on the default device, with its level now
+    HRESULT ci = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    IMMDeviceEnumerator* en = nullptr; IMMDevice* dev = nullptr; IAudioSessionManager2* sm = nullptr; IAudioSessionEnumerator* se = nullptr;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), (void**)&en)) &&
+        SUCCEEDED(en->GetDefaultAudioEndpoint(eRender, eConsole, &dev))) {
+        IAudioEndpointVolume* ev = nullptr; float mv = -1; BOOL mm = FALSE;
+        if (SUCCEEDED(dev->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, (void**)&ev))) { ev->GetMasterVolumeLevelScalar(&mv); ev->GetMute(&mm); ev->Release(); }
+        wchar_t name[128] = L"?"; DeviceName(dev, name, 128); Log("audio: default device %ls, volume %d%%%s", name, (int)(mv * 100), mm ? " MUTED" : "");
+        if (SUCCEEDED(dev->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, (void**)&sm)) && SUCCEEDED(sm->GetSessionEnumerator(&se))) {
+            int n = 0; se->GetCount(&n);
+            for (int i = 0; i < n; i++) { IAudioSessionControl* c = nullptr; if (FAILED(se->GetSession(i, &c))) continue;
+                IAudioSessionControl2* c2 = nullptr; ISimpleAudioVolume* v = nullptr; IMeter* m = nullptr; DWORD pid = 0; AudioSessionState st = AudioSessionStateInactive; float lv = -1, pk = -1; BOOL mu = FALSE;
+                c->GetState(&st);
+                if (SUCCEEDED(c->QueryInterface(__uuidof(IAudioSessionControl2), (void**)&c2))) { c2->GetProcessId(&pid); c2->Release(); }
+                if (SUCCEEDED(c->QueryInterface(__uuidof(ISimpleAudioVolume), (void**)&v))) { v->GetMasterVolume(&lv); v->GetMute(&mu); v->Release(); }
+                if (SUCCEEDED(c->QueryInterface(kIidMeter, (void**)&m))) { m->GetPeakValue(&pk); m->Release(); }
+                Log("audio: session pid %lu%s state %d volume %d%%%s peak %.3f", pid, pid == GetCurrentProcessId() ? " (this copy)" : "", (int)st, (int)(lv * 100), mu ? " MUTED" : "", pk);
+                c->Release(); }
+        }
+    }
+    if (se) se->Release(); if (sm) sm->Release(); if (dev) dev->Release(); if (en) en->Release();
+    if (SUCCEEDED(ci)) CoUninitialize();
+}
+#endif
+void SoundCheck() {                      // main thread, player 1's copy
+    if (SplitGuest()) return;
+    static DWORD start = GetTickCount(); static bool mixer, game;
+    if (!mixer && GetTickCount() - start > 8000) {
+        mixer = true; float lv = 1; BOOL mu = FALSE;
+        if (MixerVolume(&lv, &mu, true)) {
+            if (mu || lv < 0.01f) Log("Sound: Windows had this game %s in its Volume Mixer; turned back up", mu ? "muted" : "at zero");
+            else Log("Sound: Windows Volume Mixer has this game at %d%%", (int)(lv * 100 + 0.5f));
+            Log("Sound: playing on %ls", s_devName);
+        } else Log("Sound: no sound device to check");
+    }
+    if (!game && GameWorld() == 1) {
+        game = true; char r[64] = "";
+        if (GameLua("return string.format('effects %d, music %d, voices %d', profile.GetFXVolume() * 100, profile.GetMusicVolume() * 100, profile.GetVoiceVolume() * 100)", r, sizeof r))
+            Log("Sound: the game's volumes are %s (of 100)", r);
+    }
 }
 
 // ------------------------------------------------------------ menus and HUD fit inside each player's part of the screen

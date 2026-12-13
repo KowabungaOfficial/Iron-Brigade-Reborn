@@ -236,9 +236,11 @@ void SplitKey(int vk) {
 }
 
 // ------------------------------------------------------------ main thread, once per loop
+void SoundCheck();
 void SplitPump() {
     SplitInputPump();
     SplitViewPump();
+    SoundCheck();
     if (s_keyUp && (LONG)(GetTickCount() - s_keyUpAt) >= 0 && s_win) { UINT sc = MapVirtualKeyA(s_keyUp, MAPVK_VK_TO_VSC); PostMessageA(s_win, WM_KEYUP, s_keyUp, 1 | (sc << 16) | 0xC0000000u); InputInjectKey(Dik(s_keyUp), false); s_keyUp = 0; }
     if (!SplitGuest() || !s_win) return;
     SplitGuestPump();

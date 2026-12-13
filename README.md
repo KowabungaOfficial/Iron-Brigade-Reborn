@@ -61,6 +61,9 @@ Features
   The game keeps grass in a grid of tiles around you; the mod makes that grid 31 by 31 tiles
   instead of 11 by 11 so Maximum has grass to draw. Further grass costs frame rate: at 4K with
   4x supersampling, 120 fps became about 105 on Very Far and about 67 on Maximum.
+- **Grass brightness** (in the F10 panel): the game lights its grass without shadows, so on sunny maps such as the
+  Pacific it is much brighter than the ground it grows from, and with Grass Distance whole islands glow. The mod draws
+  it at 50% by default; 100% is the game's own brightness (Original Look sets 100%).
 - **Presets:** Clean Image, Original Look and Highest Quality.
 - **Controllers:** Xbox 360 / One / Series, PlayStation 5 / 5 Edge / 4 / 3, Switch Pro and
   Joy-Cons, 8BitDo, Stadia, Luna and hundreds of other pads, by cable or Bluetooth.
@@ -126,12 +129,13 @@ Split screen
 
 Two to four players on one PC, in the game's own co-op.
 
-1. On the ship, open the main menu (Esc or Start) and go to **Help & Options > Split Screen**.
+1. On the title screen's main menu pick **Split Screen** (under Start Game), or on the ship open the menu (Esc or
+   Start) and go to **Help & Options > Split Screen**.
 2. Each player presses **A** on their controller, or **Enter** on the keyboard to play with the keyboard and mouse.
    The first to join is player 1. **B** or **Esc** leaves again.
-3. **Start** or **Space** starts. The game goes back to the title screen for a moment and comes back with the screen
-   split: one above the other for two players (**Y** or **Tab** on the join screen switches to side by side), quarters
-   for three or four.
+3. **Start** or **Space** starts. The game goes back to the title screen for a moment and comes back on the ship with
+   the screen split: one above the other for two players (**Y** or **Tab** on the join screen switches to side by
+   side), quarters for three or four.
 
 Every player has their own part of the screen, their own menus and their own HUD. To stop, go to **Help & Options >
 End Split Screen** and press Start or Space; player 1 goes back to the title screen and then to the ship alone.
@@ -200,7 +204,9 @@ Changelog
 -------
 
 **3.4.0**
-- New: split screen for 2 to 4 players on one PC, from Help & Options > Split Screen on the ship. Each player joins with A on their own controller, or Enter on the keyboard to play with the keyboard and mouse; the screen splits one above the other or side by side for two players, in quarters for three or four. Every player has their own view, menus, HUD and progress. Each extra player plays in a copy of the game of their own, joined to player 1's co-op game through a link inside the mod (no internet or Steam lobby needed). Works with Steam in offline mode. Cutscenes and videos show over the whole screen. Sound comes from player 1's copy. End it from Help & Options > End Split Screen.
+- New: split screen for 2 to 4 players on one PC, from Split Screen in the title screen's main menu (under Start Game) or Help & Options > Split Screen on the ship. Each player joins with A on their own controller, or Enter on the keyboard to play with the keyboard and mouse; the screen splits one above the other or side by side for two players, in quarters for three or four. Every player has their own view, menus, HUD and progress. Each extra player plays in a copy of the game of their own, joined to player 1's co-op game through a link inside the mod (no internet or Steam lobby needed). Works with Steam in offline mode. Cutscenes and videos show over the whole screen. Sound comes from player 1's copy. End it from Help & Options > End Split Screen.
+- New: Grass Brightness in the F10 panel, 50% by default. The game lights its grass without shadows, so on sunny maps it was far brighter than the ground (and the mech standing in it), and with Grass Distance whole islands glowed. 100% is the game's own; Original Look sets it.
+- The log now says which sound device the game plays on, and if Windows had the game muted or at zero in its Volume Mixer it is turned back up.
 - Fixed: at a wide FOV the reticle's spot depended on the shape of the screen. Every player's game works out every player's aim through it, so players with differently shaped pictures (split screen, or a wide screen online) could fall out of step in co-op. The spot now depends on the FOV only, as on a 16:9 screen.
 - Fixed: dragging a slider with the mouse all the way to the right stopped at 97% of its range (389 of 400, 292 of 300, 97 of 100). The game moved the handle up to 223 units but read its position as if the bar were 230 long; both now use the same length, so the right end is the maximum. This fixes every slider in the options, the game's own (FOV, sensitivity, brightness, volume) included.
 - New: Shadow Quality on the Graphics Options page. High draws the sun's shadows on a shadow map twice as fine as the game's (2432 instead of 1216 texels across, for each of its two cascades), which shows most in distant shadows. It takes effect when the game next starts. Highest Quality sets High.

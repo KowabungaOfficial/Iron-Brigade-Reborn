@@ -145,7 +145,13 @@ static void JoinInput() {
     if (!start) return;
     if (s_join == 2) { Close(); End(); return; }
     if (s_nSeats < 2) { snprintf(s_note, sizeof s_note, "Split screen needs at least two players"); return; }
-    if (!InShip() && !SplitNetOn()) { snprintf(s_note, sizeof s_note, "Split screen starts on the ship (after the tutorial): go back to the ship first"); return; }
+    if (!InShip() && !SplitNetOn()) {
+        // the title screen's main menu over the first mission: a save that has not finished the tutorial, and the game
+        // lets nobody into co-op before that
+        char r[8] = ""; bool title = GameLua("if setup.ShowIntroCutscene() then return 'y' end return 'n'", r, sizeof r) && r[0] == 'y';
+        snprintf(s_note, sizeof s_note, title ? "Split screen needs player 1's save to be past the tutorial: play it through first"
+                                              : "Split screen starts on the ship (after the tutorial): go back to the ship first");
+        return; }
     InterlockedExchange(&s_join, 0); Begin();
 }
 
@@ -191,10 +197,16 @@ static void Steps() {
         if (s_state == kAtTitle && SplitNetHostLobby()) { s_state = kStarting; s_since = t; break; }
         if (s_state == kEndTitle && InShip()) { s_state = kIdle; Log("Split screen: ended, back on Steam"); break; }
         if (t - s_since > 90000) { Log("Split screen: the game did not start again"); s_state = kIdle; break; }
+        if (GameWorld() == 2) { Log("Split screen: the game went to a mission (the tutorial?), not the ship"); s_state = kIdle; break; }
         SplitKey(VK_RETURN); s_next = t + 3000; break;
     case kStarting:
         if (!InShip()) { if (t - s_since > 90000) { Log("Split screen: the ship never came"); s_state = kIdle; } break; }
-        if (SplitBegin(s_players, cfg.splitLayout)) { InterlockedExchange(&s_route, 1); s_state = kRunning; } else s_state = kIdle;
+        if (SplitBegin(s_players, cfg.splitLayout)) {
+            InterlockedExchange(&s_route, 1); s_state = kRunning;
+            // Back at the title the game shows its main menu over the ship: Start Game for player 1, as the others' copies do
+            char r[16] = ""; if (GameLua("if setup.ShowIntroCutscene() then setup.EndIntro() return 'started' end return 'on'", r, sizeof r) && !strcmp(r, "started"))
+                Log("Split screen: player 1's Start Game pressed");
+        } else s_state = kIdle;
         s_next = t + 5000; break;
     case kRunning: {                        // every other copy closed: player 1 has the whole screen again
         bool any = false; for (int n = 2; n <= s_players; n++) any |= SplitCopyRunning(n);

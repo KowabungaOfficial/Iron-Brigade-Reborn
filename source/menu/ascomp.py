@@ -15,6 +15,7 @@ class C:
         if isinstance(n,ast.Constant): return s.const(n.value)
         if isinstance(n,ast.Name): return push(S(n.id))+op(0x1C)
         if isinstance(n,ast.Attribute): return s.e(n.value)+push(S(n.attr))+op(0x4E)
+        if isinstance(n,ast.Subscript): return s.e(n.value)+s.e(n.slice)+op(0x4E)
         if isinstance(n,ast.List): return b''.join(s.e(x) for x in reversed(n.elts))+s.const(len(n.elts))+op(0x42)
         if isinstance(n,ast.BinOp): return s.e(n.left)+s.e(n.right)+op({ast.Add:0x47,ast.Sub:0x0B,ast.Mult:0x0C}[type(n.op)])
         if isinstance(n,ast.UnaryOp) and isinstance(n.op,ast.Not): return s.e(n.operand)+op(0x12)

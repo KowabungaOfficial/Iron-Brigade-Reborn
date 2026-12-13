@@ -85,9 +85,14 @@ GRASS DISTANCE
 - Further grass costs frame rate. In testing at 4K with 4X supersampling,
   120 fps became about 105 on VERY FAR and about 67 on MAXIMUM.
 
+GRASS BRIGHTNESS (F10 PANEL)
+- The game lights its grass without shadows, so on sunny maps it is much
+  brighter than the ground it grows from. The mod draws it at 50% by
+  default; 100% is the game's own brightness.
+
 SPLIT SCREEN (2 TO 4 PLAYERS ON ONE PC)
-1. On the ship, open the main menu and go to
-   Help & Options > SPLIT SCREEN.
+1. Pick SPLIT SCREEN in the title screen's main menu (under Start Game),
+   or on the ship open the menu and go to Help & Options > SPLIT SCREEN.
 2. Each player presses A on their controller, or Enter on the keyboard to
    play with the keyboard and mouse. The first to join is player 1.
    B or Esc leaves again. Y or Tab: two players one above the other, or

@@ -11,11 +11,12 @@ static CreateDevice_t o_CreateDevice; static Reset_t o_Reset; static Present_t o
 typedef HRESULT (WINAPI *CreateShader_t)(IDirect3DDevice9*, const DWORD*, void**);
 static CreateShader_t o_CreateVS, o_CreatePS;
 typedef HRESULT (WINAPI *SetPS_t)(IDirect3DDevice9*, IDirect3DPixelShader9*);
+typedef HRESULT (WINAPI *SetVS_t)(IDirect3DDevice9*, IDirect3DVertexShader9*);
 typedef HRESULT (WINAPI *DrawP_t)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT);
 typedef HRESULT (WINAPI *DrawIP_t)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
 typedef HRESULT (WINAPI *DrawPUP_t)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, const void*, UINT);
 typedef HRESULT (WINAPI *DrawIPUP_t)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT, UINT, const void*, D3DFORMAT, const void*, UINT);
-static SetPS_t o_SetPS; static DrawP_t o_DrawP; static DrawIP_t o_DrawIP; static DrawPUP_t o_DrawPUP; static DrawIPUP_t o_DrawIPUP;
+static SetPS_t o_SetPS; static SetVS_t o_SetVS; static DrawP_t o_DrawP; static DrawIP_t o_DrawIP; static DrawPUP_t o_DrawPUP; static DrawIPUP_t o_DrawIPUP;
 
 static HWND s_hwnd; static WNDPROC o_WndProc;
 // Windows' d3d9.dll keeps each device's function table inside the device and writes it afresh after a display reset (a
@@ -287,6 +288,8 @@ static void DrawPanel() {
         { static const char* gd[] = { "Original", "Far (176 units)", "Very far (336 units)", "Maximum (496 units)" }; int g = cfg.grassReach < 0 || cfg.grassReach > 3 ? 0 : cfg.grassReach;
           if (ImGui::BeginCombo("Grass distance", gd[g])) { for (int i = 0; i < 4; i++) if (ImGui::Selectable(gd[i], i == g)) { cfg.grassReach = i; s_dirty = true; } ImGui::EndCombo(); }
           Tip("Original: each kind of grass stops at its own short distance. Far, Very far and Maximum draw all grass out to that distance around you. Maximum costs the most frame rate."); }
+        if (ImGui::SliderInt("Grass brightness", &cfg.grassBright, 20, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) s_dirty = true;
+        Tip("The game lights its grass without shadows, so on sunny maps it is far brighter than the ground it grows from (and with Grass distance whole islands glow). 100% is the game's own brightness.");
         ImGui::SeparatorText("Controllers");
         if (ImGui::SliderFloat("Controller sensitivity", &cfg.padSens, 3, 12, "%.1f", ImGuiSliderFlags_AlwaysClamp)) s_dirty = true;
         ImGui::SameLine(); if (ImGui::SmallButton("Default##pad")) { cfg.padSens = 8.5f; s_dirty = true; }
@@ -417,36 +420,89 @@ static bool SkipSmoke(IDirect3DDevice9* d) {
 #endif
     return !cfg.smoke && s_curIsPart;
 }
+// Grass: the game's grass is drawn by one kind of vertex shader (instanced blades that bend around the player and take
+// on the ground's colour), and its pixels are lit without shadows, so on a sunny map it is far brighter than the ground
+// it grows from, and with Grass Distance the whole of an island glows. Its draws are dimmed through the blend factor.
+static void* s_grassVS[256]; static int s_grassN; static volatile bool s_curGrass; static IDirect3DVertexShader9* s_curVS;
+static bool IsGrassVS(void* vs) { for (int i = 0; i < s_grassN; i++) if (s_grassVS[i] == vs) return true; return false; }
+struct DimGrass { IDirect3DDevice9* d; bool on; DWORD a, s, t, f, sep = 0;
+    DimGrass(IDirect3DDevice9* dev) : d(dev), on(false) {
+        float k = cfg.grassBright / 100.0f; if (!s_curGrass || !(k < 0.995f)) return;
+        d->GetRenderState(D3DRS_ALPHABLENDENABLE, &a);
+#ifdef DIAG
+        { static int n; if (n++ < 6) { DWORD sb = 0, db = 0; d->GetRenderState(D3DRS_SRCBLEND, &sb); d->GetRenderState(D3DRS_DESTBLEND, &db);
+            IDirect3DSurface9* r = nullptr; D3DSURFACE_DESC dd = {}; if (SUCCEEDED(d->GetRenderTarget(0, &r)) && r) { r->GetDesc(&dd); r->Release(); }
+            Log("grass draw: blend %lu %lu/%lu into %ux%u format %d", a, sb, db, dd.Width, dd.Height, (int)dd.Format); } }
+#endif
+        if (a) return;                   // (grass is drawn opaque with an alpha test; anything else is left alone)
+        // only into a picture: never into a depth or other single-channel buffer, which a blend would corrupt
+        IDirect3DSurface9* rt = nullptr; D3DSURFACE_DESC sd = {}; if (FAILED(d->GetRenderTarget(0, &rt)) || !rt) return; rt->GetDesc(&sd); rt->Release();
+        if (sd.Format != D3DFMT_A8R8G8B8 && sd.Format != D3DFMT_X8R8G8B8 && sd.Format != D3DFMT_A16B16G16R16F && sd.Format != D3DFMT_A2R10G10B10 && sd.Format != D3DFMT_A8B8G8R8) return;
+        d->GetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, &sep);
+        on = true; d->GetRenderState(D3DRS_SRCBLEND, &s); d->GetRenderState(D3DRS_DESTBLEND, &t); d->GetRenderState(D3DRS_BLENDFACTOR, &f);
+        if (sep) d->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+        DWORD c = (DWORD)(k < 0 ? 0 : k * 255 + .5f); if (c > 255) c = 255;
+        d->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE); d->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_BLENDFACTOR); d->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ZERO);
+        d->SetRenderState(D3DRS_BLENDFACTOR, 0xff000000u | c << 16 | c << 8 | c);
+    }
+    ~DimGrass() { if (on) { d->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE); d->SetRenderState(D3DRS_SRCBLEND, s); d->SetRenderState(D3DRS_DESTBLEND, t); d->SetRenderState(D3DRS_BLENDFACTOR, f);
+        if (sep) d->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, sep); } }
+};
+#define DIM DimGrass dim(d)
+#ifdef DIAG
+static void LogNames(const DWORD* t, const char* what, void* sh) {   // test builds: every new parameter name, once
+    static char seen[24000]; static size_t used; static int shown;
+    if (!t || (t[0] & 0xff00) < 0x0200) return;
+    for (size_t i = 1; i < 4096 && t[i] != 0x0000ffff; ) { DWORD op = t[i] & 0xffff; if (op != 0xfffe) break;
+        size_t n = (t[i] >> 16) & 0x7fff; const char* c = (const char*)(t + i + 1);
+        for (size_t k = 0; k + 3 < n * 4; k++) if (c[k] == 'g' && c[k + 1] == '_' && (k == 0 || c[k - 1] == 0)) {
+            char nm[64]; size_t L = 0; while (L < 63 && k + L < n * 4 && c[k + L] > 32 && c[k + L] < 127) { nm[L] = c[k + L]; L++; } nm[L] = 0;
+            char key[72]; snprintf(key, sizeof key, "|%s|", nm);
+            if (!strstr(seen, key) && used + strlen(key) < sizeof seen - 1) { strcat(seen, key); used += strlen(key); if (shown++ < 400) Log("test: %s %p first names %s", what, sh, nm); } }
+        i += 1 + n; }
+}
+#endif
 static HRESULT WINAPI Hook_SetPS(IDirect3DDevice9* d, IDirect3DPixelShader9* p) {
     Reentry re(107); if (re.again) return ((SetPS_t)s_real[107])(d, p);
     if (p != s_curPS) { s_curPS = p; s_curIsPart = p && IsParticle(p); } return o_SetPS(d, p); }
+static HRESULT WINAPI Hook_SetVS(IDirect3DDevice9* d, IDirect3DVertexShader9* v) {
+    Reentry re(92); if (re.again) return ((SetVS_t)s_real[92])(d, v);
+    if (v != s_curVS) { s_curVS = v; s_curGrass = v && IsGrassVS(v); } return o_SetVS(d, v); }
 static HRESULT WINAPI Hook_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) {
     Reentry re(81); if (re.again) return ((DrawP_t)s_real[81])(d, t, a, b);
-    return SkipSmoke(d) ? D3D_OK : o_DrawP(d, t, a, b); }
+    if (SkipSmoke(d)) return D3D_OK; DIM; return o_DrawP(d, t, a, b); }
 static HRESULT WINAPI Hook_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) {
     Reentry re(82); if (re.again) return ((DrawIP_t)s_real[82])(d, t, a, b, c, e, f);
-    return SkipSmoke(d) ? D3D_OK : o_DrawIP(d, t, a, b, c, e, f); }
+    if (SkipSmoke(d)) return D3D_OK; DIM; return o_DrawIP(d, t, a, b, c, e, f); }
 static HRESULT WINAPI Hook_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) {
     Reentry re(83); if (re.again) return ((DrawPUP_t)s_real[83])(d, t, a, b, c);
-    return SkipSmoke(d) ? D3D_OK : o_DrawPUP(d, t, a, b, c); }
+    if (SkipSmoke(d)) return D3D_OK; DIM; return o_DrawPUP(d, t, a, b, c); }
 static HRESULT WINAPI Hook_DrawIPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b, UINT c, const void* e, D3DFORMAT f, const void* g, UINT h) {
     Reentry re(84); if (re.again) return ((DrawIPUP_t)s_real[84])(d, t, a, b, c, e, f, g, h);
-    return SkipSmoke(d) ? D3D_OK : o_DrawIPUP(d, t, a, b, c, e, f, g, h); }
+    if (SkipSmoke(d)) return D3D_OK; DIM; return o_DrawIPUP(d, t, a, b, c, e, f, g, h); }
 
 static HRESULT WINAPI Hook_CreateVS(IDirect3DDevice9* d, const DWORD* f, void** out) {
     Reentry re(91); if (re.again) return ((CreateShader_t)s_real[91])(d, f, out);
-    void* tmp; const void* c = ShadowResShader(f, tmp); HRESULT h = o_CreateVS(d, (const DWORD*)c, out); free(tmp); return h; }
+    void* tmp; const void* c = ShadowResShader(f, tmp); HRESULT h = o_CreateVS(d, (const DWORD*)c, out); free(tmp);
+    if (SUCCEEDED(h) && out && *out && s_grassN < 256 && Names(f, "g_vInstanceParams") && Names(f, "g_vTerrainInfluence")) s_grassVS[s_grassN++] = *out;
+#ifdef DIAG
+    if (SUCCEEDED(h) && out && *out) LogNames(f, "VS", *out);
+#endif
+    return h; }
 static HRESULT WINAPI Hook_CreatePS(IDirect3DDevice9* d, const DWORD* f, void** out) {
     Reentry re(106); if (re.again) return ((CreateShader_t)s_real[106])(d, f, out);
     void* tmp; const void* c = ShadowResShader(f, tmp); HRESULT h = o_CreatePS(d, (const DWORD*)c, out); free(tmp);
     if (SUCCEEDED(h) && out && *out && s_partN < 2048 && NamesParticle(f)) s_partPS[s_partN++] = *out;
+#ifdef DIAG
+    if (SUCCEEDED(h) && out && *out) LogNames(f, "PS", *out);
+#endif
     return h; }
 static void HookDevice(IDirect3DDevice9* d) {
     struct Slot { int i; void* mine; void** orig; };
     const Slot k[] = { { 16, (void*)Hook_Reset, (void**)&o_Reset }, { 17, (void*)Hook_Present, (void**)&o_Present },
                        { 65, (void*)Hook_SetTexture, (void**)&o_SetTexture }, { 69, (void*)Hook_SetSamplerState, (void**)&o_SetSamplerState },
                        { 91, (void*)Hook_CreateVS, (void**)&o_CreateVS }, { 106, (void*)Hook_CreatePS, (void**)&o_CreatePS },
-                       { 107, (void*)Hook_SetPS, (void**)&o_SetPS }, { 81, (void*)Hook_DrawP, (void**)&o_DrawP }, { 82, (void*)Hook_DrawIP, (void**)&o_DrawIP },
+                       { 107, (void*)Hook_SetPS, (void**)&o_SetPS }, { 92, (void*)Hook_SetVS, (void**)&o_SetVS }, { 81, (void*)Hook_DrawP, (void**)&o_DrawP }, { 82, (void*)Hook_DrawIP, (void**)&o_DrawIP },
                        { 83, (void*)Hook_DrawPUP, (void**)&o_DrawPUP }, { 84, (void*)Hook_DrawIPUP, (void**)&o_DrawIPUP } };
     void** v = *(void***)d; bool again = false;
 #ifdef DIAG

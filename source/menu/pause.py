@@ -1,6 +1,7 @@
-# The game's Help & Options list (in its main menu on the ship and in its pause menu) gets "Split screen" before Back.
-# Written in Python syntax and compiled to ActionScript 1 bytecode by build_pause.py. The item calls the mod through
-# the game's own profile.SetFOV command (id 50), and profile.GetFOV(50) says whether split screen is on.
+# The game's Help & Options list (in its main menu on the ship and in its pause menu) gets "Split screen" before Back,
+# and the title screen's main menu gets "Split screen" below Start Game. Written in Python syntax and compiled to
+# ActionScript 1 bytecode by build_pause.py. The items call the mod through the game's own profile.SetFOV command
+# (id 50), and profile.GetFOV(50) says whether split screen is on.
 P = _global.DFScreens.Options.prototype
 P.gp_SetupInitialValues = P.SetupInitialValues
 P.gp_OnSelect = P.OnSelect
@@ -20,3 +21,22 @@ def OnSelect():
         this.m_iSelectedIndex = 3
     this.gp_OnSelect()
 P.OnSelect = OnSelect
+M = _global.DFScreens.PauseMenu.prototype
+M.gp_SetupOptions = M.SetupOptions
+M.gp_OnSelect = M.OnSelect
+def SetupOptions():
+    this.gp_SetupOptions()
+    if this.m_bIntro:
+        if _global.RunGameCommand("profile.GetFOV(50)") < 0.5:
+            this.m_aOptionNames.splice(1, 0, "SPLIT SCREEN")
+            this.m_aOptionActions.splice(1, 0, 900)
+            this.m_iLeaderboardsIndex = this.m_iLeaderboardsIndex + 1
+            this.m_iOptionIndex = this.m_iOptionIndex + 1
+M.SetupOptions = SetupOptions
+def OnSelectMain():
+    if this.m_aOptionActions[this.m_iSelectedIndex] == 900:
+        _global.Common.Sounds.PlaySound(_global.Common.Sounds.SOUND_SELECT)
+        _global.RunGameCommand("profile.SetFOV(1,50)")
+        return 0
+    this.gp_OnSelect()
+M.OnSelect = OnSelectMain
