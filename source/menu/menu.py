@@ -59,6 +59,17 @@ def gpSlider(c, id, label, lo, hi):
     c.update = up
 P.gpSlider = gpSlider
 
+def gpSliderPlain(c, id, label, lo, hi):
+    c.update = None
+    c.init(lo, hi, label)
+    c.gpOwner = this
+    c.gpId = id
+    c.forceSetValue(this.gpGet(id))
+    def up(val):
+        this.gpOwner.gpSet(this.gpId, val)
+    c.update = up
+P.gpSliderPlain = gpSliderPlain
+
 def gpButton(c, label, fn):
     c.label.text = label
     c.oCallbackObject = this
@@ -66,6 +77,7 @@ def gpButton(c, label, fn):
 P.gpButton = gpButton
 
 def gpFill():
+    this.gpSliderPlain(this.page1.gp_padsens, 19, "CONTROLLER SENSITIVITY", 3, 12)
     a = this.page6
     a.h0.text = "FRAME RATE AND DISPLAY"
     a.h1.text = "IMAGE"
@@ -123,6 +135,11 @@ P.gpOpen = gpOpen
 
 def initControls():
     this.gp_initControls()
+    p = this.page1
+    p.controller_remapping._y = 368
+    p.xbox_controller_remapping._y = 413
+    p.audio_options._y = 462
+    p.display_options._y = 508
     this.gpButton(this.page3.gp_open, "MORE GRAPHICS OPTIONS", "gpOpen")
     this.gpFill()
 P.initControls = initControls
@@ -136,6 +153,13 @@ def setupMenuControls():
     mine.upControl = last
     mine.downControl = nxt
     nxt.upControl = mine
+    fov = this.page1.camera_fov
+    pad = this.page1.gp_padsens
+    below = fov.downControl
+    fov.downControl = pad
+    pad.upControl = fov
+    pad.downControl = below
+    below.upControl = pad
     a = this.page6
     b = this.page7
     c = this.page8
@@ -184,6 +208,7 @@ def exitToMenu():
             else: this.gotoPage(3)
         _global.Common.Sounds.PlaySound(_global.Common.Sounds.SOUND_BACK)
     else:
+        this.gpSet(41, 0)
         this.gp_exitToMenu()
 P.exitToMenu = exitToMenu
 

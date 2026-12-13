@@ -172,11 +172,13 @@ static DWORD WINAPI PadThread(void*) {
 
 // ------------------------------------------------------------ what the game sees
 static bool Sdl() { return s_state == 1 && cfg.morePads; }   // can be switched off while playing: then the game's own XInput again
+volatile LONG g_padLookTick, g_mouseLookTick;
 static DWORD WINAPI Hook_XGet(DWORD i, XState* s) {
     DWORD e;
     if (!Sdl()) e = o_Get ? o_Get(i, s) : ERROR_DEVICE_NOT_CONNECTED;
     else { e = ERROR_DEVICE_NOT_CONNECTED; if (i == 0 && s) { EnterCriticalSection(&s_cs); if (s_any) { s->packet = s_mergedPacket; s->pad = s_merged; e = ERROR_SUCCESS; } LeaveCriticalSection(&s_cs); } }
     if (e == ERROR_SUCCESS && s && OverlayOpen()) memset(&s->pad, 0, sizeof s->pad);
+    if (e == ERROR_SUCCESS && s) { int x = s->pad.rx, y = s->pad.ry; if (x * x + y * y > 8689 * 8689) g_padLookTick = (LONG)GetTickCount(); }   // past the right stick's dead zone
     return e;
 }
 static DWORD WINAPI Hook_XSet(DWORD i, XVib* v) {

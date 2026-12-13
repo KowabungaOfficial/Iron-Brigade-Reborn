@@ -25,6 +25,7 @@ struct Settings {
     int   ssaa = 1;             // supersampling: 1 off, 2 (twice as wide), 4 (twice as wide and high)
     int   borderless = 0;       // the game's windowed mode without a frame, covering the screen
     int   menuKey = VK_F10;
+    float padSens = 8.5f;       // camera turn speed with a controller, on the game's Mouse Sensitivity scale (3 to 12)
 };
 extern Settings cfg;
 extern int   g_activeRate;       // rate actually patched in this run (30 = untouched)
@@ -64,6 +65,7 @@ int  PadList(PadInfo* out, int max);       // connected controllers
 bool PadsBySdl();                          // SDL is reading the controllers
 bool PadsHideDirectInput();                // the game's own DirectInput pads must be hidden (SDL reads them)
 extern volatile LONG g_padKind;            // kind of the pad used last
+extern volatile LONG g_padLookTick, g_mouseLookTick;   // when the right stick / the mouse last turned the camera (GetTickCount)
 void InstallIcons(HMODULE exe);            // icons.cpp
 void* IconSwap(void* texture);
 void IconRefresh(void* device);

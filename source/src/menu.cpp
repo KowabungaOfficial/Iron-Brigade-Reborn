@@ -18,6 +18,7 @@ void ApplyPreset(int n) {
     Settings d;
     if (n == 1) { cfg.dof = cfg.vignette = 0; return; }
     if (n == 3) { cfg.drawDistance = 2; cfg.lodDistance = 2; cfg.shadowDistance = 2; cfg.grass = 1; cfg.anisotropy = 16; return; }
+    if (n != 4) d.padSens = cfg.padSens;           // presets leave the controller alone; Restore Defaults resets it
     d.frameRate = cfg.frameRate; d.menuKey = cfg.menuKey; d.showFps = cfg.showFps; d.morePads = cfg.morePads; d.buttonIcons = cfg.buttonIcons; d.borderless = cfg.borderless;
     if (n == 2) { d.dof = d.vignette = 1; d.anisotropy = 0; }
     cfg = d;
@@ -33,6 +34,7 @@ static float GetValue(int id) {
     case 16: return (float)cfg.buttonIcons;
     case 17: return cfg.ssaa >= 4 ? 2.0f : cfg.ssaa >= 2 ? 1.0f : 0.0f;
     case 18: return DisplayBorderless() ? 1.0f : 0.0f;
+    case 19: return cfg.padSens;
     case 30: return cfg.frameRate != g_activeRate ? 1.0f : 0.0f;
     } return 0;
 }
@@ -53,6 +55,7 @@ static void SetValue(int id, float v) {
     case 16: if (i >= 0 && i <= 2) cfg.buttonIcons = i; break;
     case 17: if (i >= 0 && i <= 2) cfg.ssaa = i == 2 ? 4 : i == 1 ? 2 : 1; break;
     case 18: DisplaySetBorderless(b); break;
+    case 19: cfg.padSens = Clamp(v, 3, 12); break;
     case 40: ApplyPreset(i); SaveSettings(); break;
     case 41: SaveSettings(); break;
     }
@@ -118,12 +121,13 @@ static bool BuildMenu(const char* src) {
     for (size_t p = hdr; p < body && Next(b, body, p, t); p = t.data + t.len) {
         int id = t.len >= 2 ? U16(b + t.data) : -1;
         if (t.code == 39 && id == 88) done += Into(o, b, t, kMenuButton, sizeof kMenuButton);
+        else if (t.code == 39 && id == 98) done += Into(o, b, t, kMenuPadRow, sizeof kMenuPadRow);
         else if (t.code == 39 && id == 134) { o.put(kMenuPages, sizeof kMenuPages); done += Into(o, b, t, kMenuPlaces, sizeof kMenuPlaces); }
         else o.put(b + t.at, t.data + t.len - t.at);
         if (t.code == 59 && id == 162) { o.put(kMenuScript, sizeof kMenuScript); done++; }
     }
     *(uint32_t*)(o.b + 4) = (uint32_t)o.n; ok = false;
-    if (done == 3) { char tmp[MAX_PATH]; GetTempPathA(sizeof tmp, tmp); snprintf(s_gfx, sizeof s_gfx, "%sIronBrigadeReborn_Options.gfx", tmp); if (FILE* w = fopen(s_gfx, "wb")) { ok = fwrite(o.b, 1, o.n, w) == o.n; ok = fclose(w) == 0 && ok; } }
+    if (done == 4) { char tmp[MAX_PATH]; GetTempPathA(sizeof tmp, tmp); snprintf(s_gfx, sizeof s_gfx, "%sIronBrigadeReborn_Options.gfx", tmp); if (FILE* w = fopen(s_gfx, "wb")) { ok = fwrite(o.b, 1, o.n, w) == o.n; ok = fclose(w) == 0 && ok; } }
     free(o.b); free(b); Log(ok ? "Native option pages added" : "Native option pages could not be added: use F10 instead"); g_nativeMenu = ok; return ok;
 }
 bool g_nativeMenu = false;

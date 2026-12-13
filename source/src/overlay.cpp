@@ -254,6 +254,9 @@ static void DrawPanel() {
         Mult("Object detail", &cfg.lodDistance, .5f, 4, "How far away models and materials keep their full detail. Higher is more detailed.");
         Mult("Grass", &cfg.grass, 0, 1, "How much grass is drawn. 0% turns it off.");
         ImGui::SeparatorText("Controllers");
+        if (ImGui::SliderFloat("Controller sensitivity", &cfg.padSens, 3, 12, "%.1f", ImGuiSliderFlags_AlwaysClamp)) s_dirty = true;
+        ImGui::SameLine(); if (ImGui::SmallButton("Default##pad")) { cfg.padSens = 8.5f; s_dirty = true; }
+        Tip("How fast the right stick turns the camera. The game's own Mouse Sensitivity now only sets the mouse. 8.5 is the game's default; same scale as the game's slider (3 to 12).");
         Check("More controllers", &cfg.morePads, "PlayStation, Switch and most other pads, shown to the game as Xbox pads. Turn off if Steam Input or DS4Windows already handles your pad.");
         static const char* icons[] = { "Automatic (follow the controller)", "Xbox", "PlayStation" };
         if (ImGui::BeginCombo("Button icons", icons[cfg.buttonIcons < 0 || cfg.buttonIcons > 2 ? 0 : cfg.buttonIcons])) { for (int i = 0; i < 3; i++) if (ImGui::Selectable(icons[i], i == cfg.buttonIcons)) { cfg.buttonIcons = i; s_dirty = true; } ImGui::EndCombo(); }
