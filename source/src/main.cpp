@@ -20,7 +20,7 @@ static void WriteF(const char* k, float v) { char b[32]; snprintf(b, sizeof b, "
 #define FIELDS(I, F) \
     I(FrameRate, frameRate, 30, 240) I(DepthOfField, dof, 0, 1) I(Vignette, vignette, 0, 1) I(ColorGrading, colorGrade, 0, 1) \
     I(Fog, fog, 0, 1) F(BloomStrength, bloomStrength, 0, 2) F(ShadowDistance, shadowDistance, .5f, 3) F(DrawDistance, drawDistance, .5f, 4) \
-    F(DetailDistance, lodDistance, .5f, 4) F(GrassDensity, grass, 0, 4) I(AnisotropicFiltering, anisotropy, 0, 16) I(ShowFrameRate, showFps, 0, 1) I(MorePads, morePads, 0, 1) I(ButtonIcons, buttonIcons, 0, 2) I(Supersampling, ssaa, 1, 4) I(BorderlessWindow, borderless, 0, 1) I(MenuKey, menuKey, 1, 254) F(ControllerSensitivity, padSens, 3, 12) I(GrassDistance, grassReach, 0, 3)
+    F(DetailDistance, lodDistance, .5f, 4) F(GrassDensity, grass, 0, 4) I(AnisotropicFiltering, anisotropy, 0, 16) I(ShowFrameRate, showFps, 0, 1) I(MorePads, morePads, 0, 1) I(ButtonIcons, buttonIcons, 0, 2) I(Supersampling, ssaa, 1, 4) I(BorderlessWindow, borderless, 0, 1) I(MenuKey, menuKey, 1, 254) F(ControllerSensitivity, padSens, 3, 12) I(GrassDistance, grassReach, 0, 3) I(ShadowQuality, shadowRes, 0, 1) I(SmokeAndDust, smoke, 0, 1)
 static const int kSettingsVersion = 3;
 const char* ModDir() { return s_dir; }
 void LoadSettings() {
@@ -127,7 +127,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID) {
         char old[MAX_PATH]; snprintf(old, sizeof old, "%s\\GraphicsPlus.ini", s_dir); MoveFileA(old, s_ini);
         snprintf(old, sizeof old, "%s\\GraphicsPlus.log", s_dir); DeleteFileA(old);
     }
-    DeleteFileA(s_log); Log("Iron Brigade Reborn 3.3.6"); LoadSettings();
+    DeleteFileA(s_log); Log("Iron Brigade Reborn 3.3.7"); LoadSettings();
     if (GetFileAttributesA(s_ini) == INVALID_FILE_ATTRIBUTES) SaveSettings();
     if (HMODULE u = GetModuleHandleA("user32.dll")) if (auto f = (BOOL(WINAPI*)())GetProcAddress(u, "SetProcessDPIAware")) f();   // otherwise Windows stretches a 4K window
     HMODULE exe = GetModuleHandleA(nullptr); if (ApplyPatches(exe) && g_build == 9) { InstallMenu(exe); InstallIcons(exe); }

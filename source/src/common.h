@@ -26,6 +26,8 @@ struct Settings {
     int   borderless = 0;       // the game's windowed mode without a frame, covering the screen
     int   menuKey = VK_F10;
     int   grassReach = 0;       // 0 each kind of grass at its own distance, 1 to 176 units, 2 to 336, 3 to 496
+    int   smoke = 1;            // smoke and dust clouds (the game's alpha-blended particles) drawn
+    int   shadowRes = 0;        // sun shadow maps: 0 the game's 1216 x 1216 per cascade, 1 twice as fine (2432 x 2432)
     float padSens = 8.5f;       // camera turn speed with a controller, on the game's Mouse Sensitivity scale (3 to 12)
 };
 extern Settings cfg;
@@ -51,6 +53,8 @@ extern volatile LONG g_optionsMenuOpen;
 
 bool PokePtr(uintptr_t at, void* value);
 bool PokeBytes(uintptr_t at, const void* p, size_t n);
+void ShadowResChoose(unsigned maxTexW, unsigned maxTexH);   // once the device exists, before the game makes its shadow map
+const void* ShadowResShader(const void* code, void*& tmp);   // a copy of a shader with the shadow map size changed, or the code as is
 
 // main.cpp
 bool HookImport(HMODULE exe, const char* dll, const char* fn, void* to, void** was = nullptr);

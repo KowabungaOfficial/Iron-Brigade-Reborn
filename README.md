@@ -50,6 +50,10 @@ Features
 - **Graphics options in the game's own menu:** frame rate, frame rate counter, texture
   filtering up to 16x, bloom strength, depth of field, vignette, color grading and fog
   on/off.
+- **Shadows:** Shadow Quality High draws the sun's shadows on a map twice as fine as the game's (2432 texels across per
+  cascade instead of 1216), which shows most in distant shadows. It takes effect when the game next starts.
+- **Smoke and dust:** a switch for the smoke and dust clouds (smoke over fires and in the sky, dust from the trench
+  and explosions). Fire, sparks and flashes stay.
 - **Distance and detail:** draw distance and object detail up to 400%, shadow distance up to 300%.
   They scale the game's own settings, so 100 is the original.
 - **Grass:** 0 to 100% sets how much grass there is, and Grass Distance how far it reaches:
@@ -77,8 +81,8 @@ Help & Options > Settings & Controls
 | --- | --- |
 | Settings & Controls | Invert Camera Y, Controller Vibration, Mouse Sensitivity, Controller Sensitivity, FOV (right end = 120), the remapping pages, Audio Settings, Display Settings, Graphics Options |
 | Display Settings | Subtitles, brightness, resolution, fullscreen, borderless window, VSync, shadows, SSAO, FXAA, bloom on/off |
-| Graphics Options | Frame rate, frame rate counter, supersampling, draw distance, object detail, shadow distance, grass, grass distance, texture filter |
-| Graphics Options > More Options | Bloom strength, depth of field, vignette, color grading, fog, button icons, more pads, presets (Clean Image, Original Look, Highest Quality) |
+| Graphics Options | Frame rate, frame rate counter, supersampling, texture filter, shadow quality, shadow distance, draw distance, object detail, grass, grass distance |
+| Graphics Options > More Options | Fog, smoke and dust, bloom strength, depth of field, vignette, color grading, button icons, more pads, presets (Clean Image, Original Look, Highest Quality) |
 
 Upload Error Reports is hidden to make room on Settings & Controls.
 
@@ -153,6 +157,12 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.3.7**
+- Fixed: dragging a slider with the mouse all the way to the right stopped at 97% of its range (389 of 400, 292 of 300, 97 of 100). The game moved the handle up to 223 units but read its position as if the bar were 230 long; both now use the same length, so the right end is the maximum. This fixes every slider in the options, the game's own (FOV, sensitivity, brightness, volume) included.
+- New: Shadow Quality on the Graphics Options page. High draws the sun's shadows on a shadow map twice as fine as the game's (2432 instead of 1216 texels across, for each of its two cascades), which shows most in distant shadows. It takes effect when the game next starts. Highest Quality sets High.
+- New: Smoke and Dust on the More Options page, next to Fog. Off hides the smoke and dust clouds (smoke over fires and in the sky, dust kicked up by the trench and explosions); fire, sparks, flashes and the Tubes' electricity stay.
+- The Graphics Options and More Options pages have an eleventh row to make room.
 
 **3.3.6**
 - Grass reaches much further. New Grass Distance setting on the Graphics Options page: Original, Far (176 units), Very Far (336) and Maximum (496), almost three times as far as 3.3.5 could go. The game keeps grass in a grid of tiles that moves with you; the grid is now 31 by 31 tiles instead of 11 by 11, so there is grass out there to draw. The Grass slider is back to 0 to 100 and sets only how much grass there is. A Grass setting above 100 from 3.3.5 becomes Far. Highest Quality sets Maximum.

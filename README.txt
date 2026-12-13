@@ -1,4 +1,4 @@
-IRON BRIGADE REBORN 3.3.6
+IRON BRIGADE REBORN 3.3.7
 =========================
 
 INSTALL
@@ -26,11 +26,12 @@ Help & Options > Settings & Controls
 - Display Settings: subtitles, brightness, resolution, fullscreen,
   BORDERLESS WINDOW, VSync, shadows, SSAO, FXAA, bloom on/off.
 - GRAPHICS OPTIONS: frame rate, frame rate counter, supersampling,
-  draw distance, object detail, shadow distance, grass, grass distance,
-  texture filter.
-- GRAPHICS OPTIONS > MORE OPTIONS: bloom strength, depth of field,
-  vignette, color grading, fog, button icons, more pads on/off, and three
-  one-click presets.
+  texture filter, shadow quality, shadow distance, draw distance, object
+  detail, grass, grass distance.
+- GRAPHICS OPTIONS > MORE OPTIONS: fog, smoke and dust, bloom strength,
+  depth of field, vignette, color grading, button icons, more pads on/off,
+  and three one-click presets.
+- Dragging a slider all the way to the right gives its maximum.
 Motion blur and chromatic aberration are not in this game.
 
 BORDERLESS WINDOW
@@ -57,6 +58,24 @@ THE SLIDERS (100 = the game's original)
 - Bloom: 0 is no glow, 200 is twice the original.
 These scale the game's own settings for each level, so the game's changes
 during missions and cutscenes still happen.
+
+SHADOW QUALITY
+- HIGH draws the sun's shadows on a map twice as fine as the game's
+  (2432 instead of 1216 texels across, for each of its two shadow
+  cascades). It shows most in distant shadows, which Shadow distance
+  stretches over a larger area. The soft edges of shadows are the game's
+  own shadow filtering and stay soft.
+- Takes effect the next time the game starts.
+- Finer maps are not offered: the game is a 32-bit program and runs out
+  of memory with them at 4K with 4X supersampling.
+
+SMOKE AND DUST
+- OFF hides smoke and dust clouds: smoke over fires and in the sky, dust
+  kicked up by the trench and by explosions. Fire, sparks, flashes and
+  the Tubes' electricity stay.
+- Fog has its own switch. Smoke and dust are drawn at full resolution
+  (with supersampling, at the supersampled size), and the game's own
+  particle and texture quality settings are already at their highest.
 
 GRASS DISTANCE
 - ORIGINAL: each kind of grass stops at its own short distance, as in the

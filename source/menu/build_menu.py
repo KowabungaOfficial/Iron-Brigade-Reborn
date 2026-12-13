@@ -78,12 +78,15 @@ def place_m(depth,ch,sx,sy,tx,ty,clip=None):  # PlaceObject2 with a scaled matri
     return tag(26,bytes([0x46 if clip else 6])+struct.pack('<HH',depth,ch)+w.out()+(struct.pack('<H',clip) if clip else b''))
 def cut(depth,x0,y0,x1,y1,dx,dy):    # a copy of the art moved by (dx,dy), shown only inside (x0,y0)-(x1,y1)
     return place_m(depth,MASK,(x1-x0)/222,(y1-y0)/8,x0,y0+MASK_DY,clip=depth+1)+place_m(depth+1,BG,1,1,dx,dy)
-def mkpanel(cid,first=None):         # background, any column-line patch from row `first` down, then the strip
-    d=place(1,BG,0,0)
+def mkpanel(cid,first=None,extra=False):  # background, any column-line patch from row `first` down, the strip, and
+    d=place(1,BG,0,0)                      # on the long pages an eleventh row (a full-width button, so no column line)
     if first is not None: d+=cut(2,DIV_X-DIV_W/2,LINES[first],DIV_X+DIV_W/2,LINES[10]+6,DIV_SHIFT,0)
     d+=cut(4,23,STRIP_Y0,487,STRIP_Y1,0,STRIP_Y0-STRIP_SRC)
+    if extra:
+        h=LINES[11]-LINES[10]
+        d+=cut(6,23,LINES[10]-0.5,487,LINES[11]+1,0,h)+cut(8,DIV_X-DIV_W/2,LINES[10]-0.5,DIV_X+DIV_W/2,LINES[11]+1,DIV_SHIFT,h)
     return tag(39,struct.pack('<HH',cid,1)+d+tag(1,b'')+tag(0,b''))
-panel=mkpanel(PANEL)+mkpanel(PANEL1,5)+mkpanel(PANEL6,9)+mkpanel(PANEL7,7)
+panel=mkpanel(PANEL)+mkpanel(PANEL1,5)+mkpanel(PANEL6,None,True)+mkpanel(PANEL7,8,True)
 defs=page(P6,ROWS6,PANEL6)+page(P7,ROWS7,PANEL7)
 places=place(360,P6,-23,0,'page6')+place(365,P7,-23,0,'page7')
 # Display page (sprite 88): the composite background, no "ADVANCED" heading, Borderless Window under Fullscreen.

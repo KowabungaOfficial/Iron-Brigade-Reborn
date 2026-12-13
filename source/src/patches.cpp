@@ -350,7 +350,7 @@ static int __cdecl Hook_ShowOptions(void* L) {
 }
 
 #ifdef BENCH
-// Test builds only: commands from Z:\\tmp\\ibcmd.txt, so settings can be swept without clicking through menus.
+// Test builds only: commands from ibcmd.txt next to the game, so settings can be swept without clicking through menus.
 //   v ID VALUE    the same call the menu makes (profile.SetFOV(VALUE, ID))
 //   e OFF VALUE   float in the engine block (hex offset)   ei OFF VALUE  int     eb OFF VALUE  byte
 //   f OFF VALUE   float in every frame block from now on (after the mod's own changes), fx OFF clears it
@@ -363,7 +363,8 @@ static void BenchFrame(uint8_t* f) { b_frame = f; for (int i = 0; i < b_fn; i++)
 bool BenchPadSeen(); bool UsePsIcons(); extern volatile LONG b_afReq;
 static void BenchPump() {
     static DWORD last = 0; DWORD t = GetTickCount(); if (t - last < 200) return; last = t;
-    FILE* fp = fopen("Z:\\tmp\\ibcmd.txt", "rb"); if (!fp) return; char buf[4096]; size_t n = fread(buf, 1, sizeof buf - 1, fp); fclose(fp); buf[n] = 0; DeleteFileA("Z:\\tmp\\ibcmd.txt");
+    char cmd[MAX_PATH]; snprintf(cmd, sizeof cmd, "%s\\ibcmd.txt", ModDir());
+    FILE* fp = fopen(cmd, "rb"); if (!fp) return; char buf[4096]; size_t n = fread(buf, 1, sizeof buf - 1, fp); fclose(fp); buf[n] = 0; DeleteFileA(cmd);
     uint8_t* e = Engine();
     for (char* line = strtok(buf, "\r\n"); line; line = strtok(nullptr, "\r\n")) {
         char op[16]; unsigned off = 0; float v = 0; int k = sscanf(line, "%15s %x %f", op, &off, &v); if (k < 1) continue;
@@ -384,6 +385,31 @@ static void BenchPump() {
         else if (!strcmp(op, "texdump")) { extern char b_dumpReq[1024]; extern volatile LONG b_dumpPending; strncpy(b_dumpReq, line + 8, 1023); InterlockedExchange(&b_dumpPending, 1); }
         else if (!strcmp(op, "tex")) { extern volatile LONG b_texLog; int c = 0; sscanf(line, "%*s %d", &c); b_texLog = c; }
         else if (!strcmp(op, "stats")) { int c = 30; sscanf(line, "%*s %d", &c); BenchStats(c); }
+    }
+}
+#endif
+#ifdef DIAG
+// Diagnostic builds only: commands from ibcmd.txt next to the game.
+//   fb OFF V   byte in every frame block from now on      f OFF V   float in every frame block      fx  clear both
+//   bdump OFF N / dump OFF N   log N bytes / floats of the last frame block from hex OFF
+static uint8_t* d_frame; static int d_fo[32]; static float d_fv[32]; static int d_fn; static int d_bo[32]; static uint8_t d_bv[32]; static int d_bn;
+static void DiagFrame(uint8_t* f) { d_frame = f; for (int i = 0; i < d_fn; i++) *(float*)(f + d_fo[i]) = d_fv[i]; for (int i = 0; i < d_bn; i++) f[d_bo[i]] = d_bv[i]; }
+static void DiagPump() {
+    static DWORD last; DWORD t = GetTickCount(); if (t - last < 200) return; last = t;
+    char cmd[MAX_PATH]; snprintf(cmd, sizeof cmd, "%s\\ibcmd.txt", ModDir());
+    FILE* fp = fopen(cmd, "rb"); if (!fp) return; char buf[4096]; size_t n = fread(buf, 1, sizeof buf - 1, fp); fclose(fp); buf[n] = 0; DeleteFileA(cmd);
+    for (char* line = strtok(buf, "\r\n"); line; line = strtok(nullptr, "\r\n")) {
+        char op[16]; unsigned off = 0; float v = 0; if (sscanf(line, "%15s %x %f", op, &off, &v) < 1) continue;
+        if (!strcmp(op, "fb") && d_bn < 32) { int i = 0; while (i < d_bn && d_bo[i] != (int)off) i++; d_bo[i] = off; d_bv[i] = (uint8_t)v; if (i == d_bn) d_bn++; Log("cmd frame byte+%x = %d", off, (int)v); }
+        else if (!strcmp(op, "f") && d_fn < 32) { int i = 0; while (i < d_fn && d_fo[i] != (int)off) i++; d_fo[i] = off; d_fv[i] = v; if (i == d_fn) d_fn++; Log("cmd frame+%x = %g", off, v); }
+        else if (!strcmp(op, "fx")) { d_fn = d_bn = 0; Log("cmd overrides cleared"); }
+        else if ((!strcmp(op, "eb") && Engine()) || (!strcmp(op, "pb") && RawProfile())) { uint8_t* b = op[0] == 'e' ? Engine() : RawProfile(); b[off] = (uint8_t)v; Log("cmd %s+%x = %d", op, off, (int)v); }
+        else if ((!strcmp(op, "ei") && Engine()) || (!strcmp(op, "pi") && RawProfile())) { uint8_t* b = op[0] == 'e' ? Engine() : RawProfile(); *(int*)(b + off) = (int)v; Log("cmd %s+%x = %d", op, off, (int)v); }
+        else if ((!strcmp(op, "edump") && Engine()) || (!strcmp(op, "pdump") && RawProfile())) { uint8_t* b = op[0] == 'e' ? Engine() : RawProfile(); int c = (int)v; if (c < 1) c = 1; if (c > 512) c = 512;
+            for (int k0 = 0; k0 < c; k0 += 64) { char o[1400]; int k = snprintf(o, sizeof o, "%s %x:", op, off + k0); for (int i = k0; i < c && i < k0 + 64; i++) k += snprintf(o + k, sizeof o - k, " %d", b[off + i]); Log("%s", o); } }
+        else if (!strcmp(op, "bdump") && d_frame) { int c = (int)v; if (c < 1) c = 1; if (c > 256) c = 256; char o[1400]; int k = snprintf(o, sizeof o, "bdump %x:", off); for (int i = 0; i < c; i++) k += snprintf(o + k, sizeof o - k, " %d", d_frame[off + i]); Log("%s", o); }
+        else if (!strcmp(op, "dump") && d_frame) { int c = (int)v; if (c < 1) c = 1; if (c > 256) c = 256;
+            for (int b = 0; b < c; b += 32) { char o[1400]; int k = snprintf(o, sizeof o, "dump %x:", off + 4 * b); for (int i = b; i < c && i < b + 32; i++) k += snprintf(o + k, sizeof o - k, " %g", *(float*)(d_frame + off + 4 * i)); Log("%s", o); } }
     }
 }
 #endif
@@ -522,6 +548,65 @@ static void GrassReach() {
         logged = lvl; since = 0; if (lvl) Log("Grass drawn out to %.0f units", edge); else Log("Grass at its original distances"); }
 }
 
+// ---------------------------------------------------------------- shadow map resolution (September build)
+// The sun's two shadow cascades share one R32F texture of 1216 x 2432 (one 1216 square above the other), made once when
+// the game starts (0x6215a0). Its size is written into the code that makes it, the viewport and scissor of each cascade
+// (0x64e3b7...), the snapping of the cascades to whole texels (608 and 2/1216 at 0xc1ed64/0xc1ed60), the scale from
+// atlas to cascade (1/1216 at 0xc1edbc), and the shaders that read it (1216, 2432 and half-texel steps in their
+// constants). All of them are changed together for a finer map. Shaders are made once, so a change needs a restart.
+// The finer map mostly shows in the far cascade, which Shadow Distance stretches.
+static unsigned r_shadowN = 1216;
+struct ShadowSite { uint32_t at; uint8_t n, imm; uint8_t b[11]; uint32_t mul; };   // imm: offset of the 32-bit size; mul: x1 or x2
+static const ShadowSite kShadowSites[] = {
+    { 0x6215b8, 5, 1, { 0x68,0xc0,0x04,0x00,0x00 }, 1 },                            // push 1216 (texture width)
+    { 0x6215c3, 5, 1, { 0xb9,0x80,0x09,0x00,0x00 }, 2 },                            // mov ecx, 2432 (texture height)
+    { 0x6215d3, 5, 1, { 0x68,0x80,0x09,0x00,0x00 }, 2 },                            // push 2432 (depth buffer height)
+    { 0x6215e1, 5, 1, { 0x68,0xc0,0x04,0x00,0x00 }, 1 },                            // push 1216 (depth buffer width)
+    { 0x64e3b7, 5, 1, { 0xbe,0xc0,0x04,0x00,0x00 }, 1 },                            // mov esi, 1216 (cascade top)
+    { 0x64e3c0, 6, 2, { 0x8d,0xbe,0xc0,0x04,0x00,0x00 }, 1 },                       // lea edi, [esi+1216] (cascade bottom)
+    { 0x64e405, 11, 7, { 0xc7,0x84,0x24,0xc0,0x01,0x00,0x00,0xc0,0x04,0x00,0x00 }, 1 },   // viewport width
+    { 0x64e450, 11, 7, { 0xc7,0x84,0x24,0x98,0x00,0x00,0x00,0xc0,0x04,0x00,0x00 }, 1 },   // scissor right
+    { 0x64e9f5, 8, 4, { 0x81,0x44,0x24,0x14,0xc0,0x04,0x00,0x00 }, 1 },             // next cascade, 1216 further
+};
+void ShadowResChoose(unsigned maxW, unsigned maxH) {
+    static bool done; if (done || g_build != 9) return; done = true;
+    // Twice as fine at most: the game is a 32-bit program without the large-address flag, and three or four times (100
+    // to 190 MB more for the map and its depth buffer) ran it out of address space at 4K with 4x supersampling.
+    int k = cfg.shadowRes > 0 ? 2 : 1;
+    while (k > 1 && (1216u * k > maxW || 2432u * k > maxH)) k--;          // the graphics card's largest texture
+    if (k == 1) { Log("Shadow maps 1216 x 1216 per cascade (the game's own)"); return; }
+    for (const ShadowSite& x : kShadowSites) if (memcmp((void*)(x.at + g_delta), x.b, x.n)) { Log("Shadow maps left at 1216 (code at %06x does not match)", x.at); return; }
+    static const uint32_t kConst[3][2] = { { 0xc1ed64, 0x44180000 }, { 0xc1ed60, 0x3ad79436 }, { 0xc1edbc, 0x3a579436 } };   // 608, 2/1216, 1/1216
+    for (auto& c : kConst) if (*(uint32_t*)(c[0] + g_delta) != c[1]) { Log("Shadow maps left at 1216 (value at %06x does not match)", c[0]); return; }
+    unsigned N = 1216u * k;
+    for (const ShadowSite& x : kShadowSites) { uint32_t v = N * x.mul; Poke((x.at + g_delta) + x.imm, &v, 4); }
+    float half = N / 2.0f, two = 2.0f / N, inv = 1.0f / N;
+    Poke((0xc1ed64 + g_delta), &half, 4); Poke((0xc1ed60 + g_delta), &two, 4); Poke((0xc1edbc + g_delta), &inv, 4);
+    r_shadowN = N; Log("Shadow maps %u x %u per cascade (%dx the game's)", N, N, k);
+}
+// Shader constants (def instructions) that describe the 1216 x 2432 atlas: its size, and half a texel across and down.
+const void* ShadowResShader(const void* code, void*& tmp) {
+    tmp = nullptr; if (r_shadowN == 1216 || !code) return code;
+    const uint32_t* t = (const uint32_t*)code; if ((t[0] & 0xff00) < 0x0200) return code;   // shader model 2 or later only
+    size_t n = 1; while (n < (1u << 20) && t[n] != 0x0000ffff) { uint32_t op = t[n] & 0xffff;
+        n += op == 0xfffe ? 1 + ((t[n] >> 16) & 0x7fff) : 1 + ((t[n] >> 24) & 0xf); }
+    if (n >= (1u << 20)) return code;
+    const float N = (float)r_shadowN; int hits = 0; uint32_t* c = nullptr;
+    for (size_t i = 1; i < n; ) { uint32_t op = t[i] & 0xffff; size_t len = op == 0xfffe ? 1 + ((t[i] >> 16) & 0x7fff) : 1 + ((t[i] >> 24) & 0xf);
+        if (op == 0x51 && len == 6) for (int k = 2; k < 6; k++) {
+            uint32_t v = t[i + k]; float to; bool hit = true;
+            switch (v & 0x7fffffff) { case 0x44980000: to = N; break; case 0x45180000: to = 2 * N; break;   // 1216, 2432
+                case 0x39d79436: to = .5f / N; break; case 0x39579436: to = .25f / N; break;               // 1/2432, 0.5/2432
+                default: hit = false; }
+            if (!hit) continue;
+            if (!c) { c = (uint32_t*)malloc((n + 1) * 4); if (!c) return code; memcpy(c, t, (n + 1) * 4); }
+            if (v & 0x80000000) to = -to; memcpy(&c[i + k], &to, 4); hits++; }
+        i += len; }
+    if (!c) return code;
+    static int shaders; if (++shaders <= 3 || shaders % 50 == 0) Log("Shadow map size changed in shader %d (%d values)", shaders, hits);
+    tmp = c; return c;
+}
+
 // ---------------------------------------------------------------- per-frame effect switches
 static float* s_pCascadeEnd; static float s_cascadeEnd = 0;
 static inline float Min3(float a, float b, float c) { float m = a < b ? a : b; return m < c ? m : c; }
@@ -554,6 +639,9 @@ extern "C" void __cdecl ApplyFrameOverrides(uint8_t*, uint8_t* f) {
     // Sun shadows come in two cascades: near (to 60.8 units) and far (to 228). Only the far end moves, so shadows reach
     // further while the cascade around the player keeps its full sharpness.
     if (s_cascadeEnd) { float end = s_cascadeEnd * cfg.shadowDistance; if (*s_pCascadeEnd != end) *s_pCascadeEnd = end; }
+#ifdef DIAG
+    DiagFrame(f);
+#endif
 }
 // ---------------------------------------------------------------- one game update in every frame
 // The world runs several clocks off the same frame time. The game clock (list[0]) stops while the game is paused or
@@ -591,6 +679,9 @@ extern "C" void __cdecl MainThreadPump() {
     KeepClocksInStep(); OverlayKeepHooks(); PadPump(); DisplayPump();
 #ifdef BENCH
     BenchPump();
+#endif
+#ifdef DIAG
+    DiagPump();
 #endif
     if (g_requestSaveOptions && InterlockedExchange(&g_requestSaveOptions, 0)) {
         uint8_t *p = RawProfile(), *q = p;

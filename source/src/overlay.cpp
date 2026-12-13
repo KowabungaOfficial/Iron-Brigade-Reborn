@@ -8,6 +8,14 @@ typedef HRESULT (WINAPI *Reset_t)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 typedef HRESULT (WINAPI *Present_t)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
 typedef HRESULT (WINAPI *SetSamplerState_t)(IDirect3DDevice9*, DWORD, D3DSAMPLERSTATETYPE, DWORD);
 static CreateDevice_t o_CreateDevice; static Reset_t o_Reset; static Present_t o_Present; static SetSamplerState_t o_SetSamplerState;
+typedef HRESULT (WINAPI *CreateShader_t)(IDirect3DDevice9*, const DWORD*, void**);
+static CreateShader_t o_CreateVS, o_CreatePS;
+typedef HRESULT (WINAPI *SetPS_t)(IDirect3DDevice9*, IDirect3DPixelShader9*);
+typedef HRESULT (WINAPI *DrawP_t)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT);
+typedef HRESULT (WINAPI *DrawIP_t)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
+typedef HRESULT (WINAPI *DrawPUP_t)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, const void*, UINT);
+typedef HRESULT (WINAPI *DrawIPUP_t)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT, UINT, const void*, D3DFORMAT, const void*, UINT);
+static SetPS_t o_SetPS; static DrawP_t o_DrawP; static DrawIP_t o_DrawIP; static DrawPUP_t o_DrawPUP; static DrawIPUP_t o_DrawIPUP;
 
 static HWND s_hwnd; static WNDPROC o_WndProc;
 // Windows' d3d9.dll keeps each device's function table inside the device and writes it afresh after a display reset (a
@@ -183,6 +191,22 @@ static HRESULT WINAPI H29(IDirect3DDevice9* d, UINT w, UINT h, D3DFORMAT f, D3DM
     Log("DSSURF %ux%u fmt %d ms %d ret %p", w, h, (int)f, (int)m, __builtin_return_address(0)); return o29(d, w, h, f, m, q, lk, o, s); }
 #endif
 
+#ifdef DIAG   // diagnostic builds only: log the render targets the game makes, with who asked
+typedef HRESULT (WINAPI *G23)(IDirect3DDevice9*, UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL, IDirect3DTexture9**, HANDLE*); static G23 g23;
+typedef HRESULT (WINAPI *G29)(IDirect3DDevice9*, UINT, UINT, D3DFORMAT, D3DMULTISAMPLE_TYPE, DWORD, BOOL, IDirect3DSurface9**, HANDLE*); static G29 g28, g29;
+static void DStk(char* o, int n) {
+    uintptr_t* sp = (uintptr_t*)__builtin_frame_address(0); int k = 0; o[0] = 0;
+    for (int i = 0; i < 300 && k < n; i++) { uintptr_t v = sp[i]; if (v > 0x401000 + g_delta && v < 0xb90000 + g_delta) { uint8_t* c = (uint8_t*)v; if (c[-5] == 0xE8 || (c[-6] == 0xFF && c[-5] == 0x15)) { k++; sprintf(o + strlen(o), " %x", (unsigned)(v - g_delta)); } } } }
+static HRESULT WINAPI D23(IDirect3DDevice9* d, UINT w, UINT h, UINT l, DWORD u, D3DFORMAT f, D3DPOOL p, IDirect3DTexture9** t, HANDLE* s) {
+    HRESULT r = g23(d, w, h, l, u, f, p, t, s);
+    if (u & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL)) { char st[200]; DStk(st, 8); Log("RTTEX %ux%u fmt %d usage %lx -> %p stk%s", w, h, (int)f, (unsigned long)u, t ? *t : nullptr, st); }
+    return r; }
+static HRESULT WINAPI D28(IDirect3DDevice9* d, UINT w, UINT h, D3DFORMAT f, D3DMULTISAMPLE_TYPE m, DWORD q, BOOL lk, IDirect3DSurface9** o, HANDLE* s) {
+    char st[200]; DStk(st, 8); Log("RTSURF %ux%u fmt %d ms %d stk%s", w, h, (int)f, (int)m, st); return g28(d, w, h, f, m, q, lk, o, s); }
+static HRESULT WINAPI D29(IDirect3DDevice9* d, UINT w, UINT h, D3DFORMAT f, D3DMULTISAMPLE_TYPE m, DWORD q, BOOL lk, IDirect3DSurface9** o, HANDLE* s) {
+    char st[200]; DStk(st, 8); Log("DSSURF %ux%u fmt %d ms %d stk%s", w, h, (int)f, (int)m, st); return g29(d, w, h, f, m, q, lk, o, s); }
+#endif
+
 // ------------------------------------------------------------ the panel
 static void Tip(const char* t) { if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", t); }
 static void Check(const char* n, int* v, const char* tip = nullptr) { bool b = *v != 0; if (ImGui::Checkbox(n, &b)) { *v = b; s_dirty = true; } if (tip) Tip(tip); }
@@ -239,6 +263,7 @@ static void DrawPanel() {
         Check("Color grading", &cfg.colorGrade, "Per-level contrast, saturation and tint.");
         Native("Bloom", 0x15c, "Glow around bright areas."); Mult("Bloom strength", &cfg.bloomStrength, 0, 2, "100% is the original strength.");
         Check("Fog", &cfg.fog, "Distance and height fog. Turning it off can show the edge of the world.");
+        Check("Smoke and dust", &cfg.smoke, "Smoke and dust clouds: smoke over fires, dust kicked up by the trench and by explosions. Fire, sparks and flashes stay.");
         ImGui::TextDisabled("This game has no motion blur or chromatic aberration.");
 
         ImGui::SeparatorText("Edges and textures");
@@ -250,6 +275,9 @@ static void DrawPanel() {
         ImGui::SeparatorText("Shadows and distance");
         Native("Shadows", 0x159, "Sun shadows."); Native("Ambient occlusion (SSAO)", 0x15a, "Soft contact shadows. One of the heavier effects at 4K.");
         Mult("Shadow distance", &cfg.shadowDistance, .5f, 3, "How far away the sun still casts shadows. Shadows near you stay as sharp as before.");
+        { static const char* sq[] = { "Original", "High" }; int q = cfg.shadowRes > 0 ? 1 : 0;
+          if (ImGui::BeginCombo("Shadow quality", sq[q])) { for (int i = 0; i < 2; i++) if (ImGui::Selectable(sq[i], i == q)) { cfg.shadowRes = i; s_dirty = true; } ImGui::EndCombo(); }
+          Tip("High draws the sun's shadows on a map twice as fine (2432 instead of 1216 texels across per cascade), which shows most in distant shadows. Takes effect the next time the game starts."); }
         Mult("Draw distance", &cfg.drawDistance, .5f, 4, "How far away smaller objects stay visible. Higher shows more in the distance.");
         Mult("Object detail", &cfg.lodDistance, .5f, 4, "How far away models and materials keep their full detail. Higher is more detailed.");
         Mult("Grass", &cfg.grass, 0, 1, "How much grass is drawn. 0% turns it off.");
@@ -358,11 +386,68 @@ static HRESULT WINAPI Hook_Reset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* p) 
     if (SUCCEEDED(h)) LogMode("Display mode", p); else Log("Display mode change failed: %08lx", (unsigned long)h);
     return h;
 }
+// Shaders that read the sun's shadow map have its size written into them: give them the size this run uses.
+// ------------------------------------------------------------ smoke and dust
+// The game's particle shaders are the ones that read g_samParticleAlbedo (their names stay in the compiled shaders).
+// Smoke and dust clouds are the particles lit by the sun and sky; fire, sparks, glows and flashes give their own light
+// and use no lighting. With Smoke and Dust off, the lit particles are not drawn: neither into the picture (alpha
+// blended, at full resolution) nor into the glow buffer.
+static void* s_partPS[2048]; static int s_partN; static IDirect3DPixelShader9* s_curPS; static volatile bool s_curIsPart;
+static bool IsParticle(void* ps) { for (int i = 0; i < s_partN; i++) if (s_partPS[i] == ps) return true; return false; }
+static bool Names(const DWORD* t, const char* name) {         // the shader's constant table names this parameter
+    if (!t || (t[0] & 0xff00) < 0x0200) return false; size_t len = strlen(name);
+    for (size_t i = 1; i < 4096 && t[i] != 0x0000ffff; ) { DWORD op = t[i] & 0xffff;
+        if (op != 0xfffe) return false;                          // the constant table comes first, before any instruction
+        size_t n = (t[i] >> 16) & 0x7fff; const char* c = (const char*)(t + i + 1);
+        for (size_t k = 0; k + len <= n * 4; k++) if (!memcmp(c + k, name, len)) return true;
+        i += 1 + n; }
+    return false;
+}
+// Smoke and dust are lit by the sun and sky; fire, sparks and glows give their own light and use no lighting at all.
+static bool NamesParticle(const DWORD* t) { return Names(t, "g_samParticleAlbedo") && (Names(t, "g_vParticleSunLightDiffuseColor") || Names(t, "g_vParticleSkyLightDiffuseColor")); }
+static bool SkipSmoke(IDirect3DDevice9* d) {
+    (void)d;
+#ifdef DIAG
+    if (s_curIsPart) { static int n; if (n < 12) { n++; IDirect3DSurface9* rt = nullptr; D3DSURFACE_DESC sd = {}; if (SUCCEEDED(d->GetRenderTarget(0, &rt)) && rt) { rt->GetDesc(&sd); rt->Release(); }
+        DWORD src = 0, dst = 0; d->GetRenderState(D3DRS_SRCBLEND, &src); d->GetRenderState(D3DRS_DESTBLEND, &dst); Log("smoke draw into %ux%u, blend %lu/%lu", sd.Width, sd.Height, src, dst); } }
+#endif
+    return !cfg.smoke && s_curIsPart;
+}
+static HRESULT WINAPI Hook_SetPS(IDirect3DDevice9* d, IDirect3DPixelShader9* p) {
+    Reentry re(107); if (re.again) return ((SetPS_t)s_real[107])(d, p);
+    if (p != s_curPS) { s_curPS = p; s_curIsPart = p && IsParticle(p); } return o_SetPS(d, p); }
+static HRESULT WINAPI Hook_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) {
+    Reentry re(81); if (re.again) return ((DrawP_t)s_real[81])(d, t, a, b);
+    return SkipSmoke(d) ? D3D_OK : o_DrawP(d, t, a, b); }
+static HRESULT WINAPI Hook_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) {
+    Reentry re(82); if (re.again) return ((DrawIP_t)s_real[82])(d, t, a, b, c, e, f);
+    return SkipSmoke(d) ? D3D_OK : o_DrawIP(d, t, a, b, c, e, f); }
+static HRESULT WINAPI Hook_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) {
+    Reentry re(83); if (re.again) return ((DrawPUP_t)s_real[83])(d, t, a, b, c);
+    return SkipSmoke(d) ? D3D_OK : o_DrawPUP(d, t, a, b, c); }
+static HRESULT WINAPI Hook_DrawIPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b, UINT c, const void* e, D3DFORMAT f, const void* g, UINT h) {
+    Reentry re(84); if (re.again) return ((DrawIPUP_t)s_real[84])(d, t, a, b, c, e, f, g, h);
+    return SkipSmoke(d) ? D3D_OK : o_DrawIPUP(d, t, a, b, c, e, f, g, h); }
+
+static HRESULT WINAPI Hook_CreateVS(IDirect3DDevice9* d, const DWORD* f, void** out) {
+    Reentry re(91); if (re.again) return ((CreateShader_t)s_real[91])(d, f, out);
+    void* tmp; const void* c = ShadowResShader(f, tmp); HRESULT h = o_CreateVS(d, (const DWORD*)c, out); free(tmp); return h; }
+static HRESULT WINAPI Hook_CreatePS(IDirect3DDevice9* d, const DWORD* f, void** out) {
+    Reentry re(106); if (re.again) return ((CreateShader_t)s_real[106])(d, f, out);
+    void* tmp; const void* c = ShadowResShader(f, tmp); HRESULT h = o_CreatePS(d, (const DWORD*)c, out); free(tmp);
+    if (SUCCEEDED(h) && out && *out && s_partN < 2048 && NamesParticle(f)) s_partPS[s_partN++] = *out;
+    return h; }
 static void HookDevice(IDirect3DDevice9* d) {
     struct Slot { int i; void* mine; void** orig; };
     const Slot k[] = { { 16, (void*)Hook_Reset, (void**)&o_Reset }, { 17, (void*)Hook_Present, (void**)&o_Present },
-                       { 65, (void*)Hook_SetTexture, (void**)&o_SetTexture }, { 69, (void*)Hook_SetSamplerState, (void**)&o_SetSamplerState } };
+                       { 65, (void*)Hook_SetTexture, (void**)&o_SetTexture }, { 69, (void*)Hook_SetSamplerState, (void**)&o_SetSamplerState },
+                       { 91, (void*)Hook_CreateVS, (void**)&o_CreateVS }, { 106, (void*)Hook_CreatePS, (void**)&o_CreatePS },
+                       { 107, (void*)Hook_SetPS, (void**)&o_SetPS }, { 81, (void*)Hook_DrawP, (void**)&o_DrawP }, { 82, (void*)Hook_DrawIP, (void**)&o_DrawIP },
+                       { 83, (void*)Hook_DrawPUP, (void**)&o_DrawPUP }, { 84, (void*)Hook_DrawIPUP, (void**)&o_DrawIPUP } };
     void** v = *(void***)d; bool again = false;
+#ifdef DIAG
+    if (g23 && v[23] != (void*)D23) { WritePtr(&v[23], (void*)D23); WritePtr(&v[28], (void*)D28); WritePtr(&v[29], (void*)D29); }
+#endif
     for (const Slot& x : k) if (v[x.i] != x.mine) {
         if (!s_real[x.i]) s_real[x.i] = v[x.i]; else again = true;
         *x.orig = v[x.i]; WritePtr(&v[x.i], x.mine);
@@ -375,12 +460,15 @@ static void HookDevice(IDirect3DDevice9* d) {
 void OverlayKeepHooks() { if (IDirect3DDevice9* d = s_dev) HookDevice(d); }     // game thread, every main-loop pass
 static HRESULT WINAPI Hook_CreateDevice(IDirect3D9* o, UINT ad, D3DDEVTYPE ty, HWND w, DWORD fl, D3DPRESENT_PARAMETERS* p, IDirect3DDevice9** out) {
     fl &= ~D3DCREATE_PUREDEVICE;                   // a pure device cannot report its state, which the panel must restore
-    { D3DCAPS9 c; if (SUCCEEDED(o->GetDeviceCaps(ad, ty, &c))) DisplayDeviceCaps(c.MaxTextureWidth, c.MaxTextureHeight); }
+    { D3DCAPS9 c; if (SUCCEEDED(o->GetDeviceCaps(ad, ty, &c))) { DisplayDeviceCaps(c.MaxTextureWidth, c.MaxTextureHeight); ShadowResChoose(c.MaxTextureWidth, c.MaxTextureHeight); } }
     DisplayBeforeReset(p, w);
     HRESULT h = o_CreateDevice(o, ad, ty, w, fl, p, out);
     if (FAILED(h) || !out || !*out) { Log("CreateDevice failed: %08lx", (unsigned long)h); return h; }
     LogMode("Display mode", p); D3DCAPS9 c; if (SUCCEEDED(o->GetDeviceCaps(ad, ty, &c)) && (c.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC)) s_maxAniso = c.MaxAnisotropy;
     ResetSamplers(); HookDevice(*out); s_dev = *out;
+#ifdef DIAG
+    { void** dv = *(void***)*out; g23 = (G23)dv[23]; WritePtr(&dv[23], (void*)D23); g28 = (G29)dv[28]; WritePtr(&dv[28], (void*)D28); g29 = (G29)dv[29]; WritePtr(&dv[29], (void*)D29); }
+#endif
 #ifdef BENCH
     void** v = *(void***)*out;
 #endif

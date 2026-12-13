@@ -17,7 +17,7 @@ template<int N> static int IndexOf(const int (&a)[N], int v) { int b = 0; for (i
 void ApplyPreset(int n) {
     Settings d;
     if (n == 1) { cfg.dof = cfg.vignette = 0; return; }
-    if (n == 3) { cfg.drawDistance = 2; cfg.lodDistance = 2; cfg.shadowDistance = 2; cfg.grass = 1; cfg.grassReach = 3; cfg.anisotropy = 16; return; }
+    if (n == 3) { cfg.drawDistance = 2; cfg.lodDistance = 2; cfg.shadowDistance = 2; cfg.grass = 1; cfg.grassReach = 3; cfg.shadowRes = 1; cfg.anisotropy = 16; return; }
     if (n != 4) d.padSens = cfg.padSens;           // presets leave the controller alone; Restore Defaults resets it
     d.frameRate = cfg.frameRate; d.menuKey = cfg.menuKey; d.showFps = cfg.showFps; d.morePads = cfg.morePads; d.buttonIcons = cfg.buttonIcons; d.borderless = cfg.borderless;
     if (n == 2) { d.dof = d.vignette = 1; d.anisotropy = 0; }
@@ -32,6 +32,7 @@ static float GetValue(int id) {
     case 10: return cfg.bloomStrength * 100; case 11: return cfg.shadowDistance * 100; case 12: return cfg.drawDistance * 100;
     case 13: return cfg.lodDistance * 100;   case 14: return cfg.grass * 100;   case 20: return (float)cfg.grassReach;          case 15: return (float)cfg.morePads;
     case 16: return (float)cfg.buttonIcons;
+    case 21: return (float)cfg.shadowRes;   case 22: return (float)cfg.smoke;
     case 17: return cfg.ssaa >= 4 ? 2.0f : cfg.ssaa >= 2 ? 1.0f : 0.0f;
     case 18: return DisplayBorderless() ? 1.0f : 0.0f;
     case 19: return cfg.padSens;
@@ -54,6 +55,7 @@ static void SetValue(int id, float v) {
     case 14: cfg.grass = Clamp(v / 100, 0, 1); break;
     case 20: if (i >= 0 && i <= 3) cfg.grassReach = i; break;          case 15: cfg.morePads = b; break;
     case 16: if (i >= 0 && i <= 2) cfg.buttonIcons = i; break;
+    case 21: if (i >= 0 && i <= 1) cfg.shadowRes = i; break;   case 22: cfg.smoke = b; break;
     case 17: if (i >= 0 && i <= 2) cfg.ssaa = i == 2 ? 4 : i == 1 ? 2 : 1; break;
     case 18: DisplaySetBorderless(b); break;
     case 19: cfg.padSens = Clamp(v, 3, 12); break;
@@ -117,6 +119,11 @@ static bool BuildMenu(const char* src) {
     if (!memcmp(in, "CFX", 3)) ok = (body = Inflate(in + 8, n - 8, b, cap)) > 64; else if (!memcmp(in, "GFX", 3) && n - 8 <= cap) { memcpy(b, in + 8, body = n - 8); ok = true; }
     uint8_t ver = in[3]; free(in); uint32_t sum = ok ? Fnv(b, body) : 0;
     if (!ok || sum != MENU_SUM) { Log("Options screen is a version I do not know (%08x): use F10 instead", (unsigned)sum); free(b); return false; }
+    // The game's sliders let the handle be dragged to x 223 but turn its position into a value on a 230-wide scale (and
+    // place it on one capped at 225), so dragging to the right end stopped at 97% of the range: 389 of 400. Both are made
+    // 223 (Options.Slider frameHandler and positionSlider), so the right end is the maximum.
+    static const struct { uint32_t at, was, now; } kSliderEnd[] = { { 54976, 230, 223 }, { 55138, 230, 223 }, { 55147, 225, 223 } };
+    for (const auto& s : kSliderEnd) if (b[s.at] == 7 && U32(b + s.at + 1) == s.was) memcpy(b + s.at + 1, &s.now, 4);
     Out o = { (uint8_t*)malloc(body + 32768), 0 }; size_t hdr = (5 + 4 * (b[0] >> 3) + 7) / 8 + 4; int done = 0;
     o.put("GFX", 3); o.put(&ver, 1); o.u32(0); o.put(b, hdr); Tag t;
     for (size_t p = hdr; p < body && Next(b, body, p, t); p = t.data + t.len) {
