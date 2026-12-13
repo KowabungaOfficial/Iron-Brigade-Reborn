@@ -56,6 +56,8 @@ Features
 - **Controllers:** Xbox 360 / One / Series, PlayStation 5 / 5 Edge / 4 / 3, Switch Pro and
   Joy-Cons, 8BitDo, Stadia, Luna and hundreds of other pads, by cable or Bluetooth.
   Plug in any time, with vibration. Any connected pad controls player 1.
+- **Controller sensitivity:** its own slider, next to the game's Mouse Sensitivity, so the
+  stick and the mouse each turn the camera at their own speed.
 - **Button icons that follow your device:** keyboard keys, Xbox buttons, or PlayStation
   buttons taken from the game's own PlayStation 3 artwork.
 - **Backup panel:** F10 opens the same options over the game.
@@ -68,7 +70,7 @@ Help & Options > Settings & Controls
 
 | Page | Options |
 | --- | --- |
-| Settings & Controls | FOV (right end = 120) |
+| Settings & Controls | FOV (right end = 120), Controller Sensitivity |
 | Display Settings | Resolution, VSync, shadows, SSAO, FXAA, bloom (the game's own) |
 | Display Settings > More Graphics Options | Frame rate, frame rate counter, borderless window, supersampling, texture filter, bloom strength, depth of field, vignette |
 | More Graphics Options > More Options | Draw distance, object detail, shadow distance, grass, color grading, fog, button icons, more pads |
@@ -89,6 +91,10 @@ Controllers and button icons
 - A pad whose buttons come out wrong: put a line for it in `gamecontrollerdb.txt` next to
   `IronBrigade.exe` ([SDL format](https://github.com/mdqinc/SDL_GameControllerDB)).
 - **More Pads** off leaves only the game's own Xbox controller support.
+- **Controller Sensitivity** (Settings & Controls, under FOV) sets how fast the right stick turns
+  the camera, on the same scale as the game's Mouse Sensitivity (8.5 is the game's default). In
+  the original game one setting drove both; Mouse Sensitivity now only sets the mouse. Whichever
+  of the two you touched last turns the camera at its own speed.
 - Still Xbox-only: the LB/RB arrows on pilot selection and LS/RS on the leaderboards.
 
 
@@ -145,6 +151,9 @@ Changelog
 **3.3.4**
 - The reticle sits lower at wide FOV settings, so it isn't up near the horizon at 120. It moves with the FOV: nothing changes at the default 79, and at 120 it sits about a sixth of the screen height lower. Your shots still land inside it, because the game aims through the reticle. A FOV change made during a mission applies from the next mission or reload (the HUD places its reticle when it starts).
 - The log now notes each time the reticle is hidden or shown, and what did it, to help track down reports of the reticle disappearing.
+- New: Controller Sensitivity, on the Settings & Controls page under FOV (and in the F10 panel). The game used its one Mouse Sensitivity for the mouse and the right stick alike; now the stick has its own. It is on the same scale as the game's slider, and starts at the game's default, 8.5.
+- Fixed: the tutorial's "look up" step no longer turns Invert Camera Y on. The game took the first look input it saw as the player's preference, so moving the mouse down there inverted the camera and saved the setting. Invert Camera Y now stays as set in Options.
+- Fixed: the FOV setting could shrink by itself (from 120 to about 105 across) when the options screen opened during a display change, such as switching borderless window or supersampling. The screen reads the FOV and writes it straight back, and the two steps could use different screen shapes. A value that comes back unchanged now keeps the setting exactly.
 
 **3.3.3**
 - Fixed: after pausing, loading or a checkpoint, moving things in missions could look choppy. The game draws a frame each time either of two clocks ticks: its game clock, and a second one that keeps the pause screen moving. A pause or load let the two drift apart, so the game also drew frames with nothing new in them (120 updates spread unevenly over 130 to 240 frames a second). The mod now keeps the two in step, so every frame shows one game update again.

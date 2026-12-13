@@ -20,7 +20,7 @@ static void WriteF(const char* k, float v) { char b[32]; snprintf(b, sizeof b, "
 #define FIELDS(I, F) \
     I(FrameRate, frameRate, 30, 240) I(DepthOfField, dof, 0, 1) I(Vignette, vignette, 0, 1) I(ColorGrading, colorGrade, 0, 1) \
     I(Fog, fog, 0, 1) F(BloomStrength, bloomStrength, 0, 2) F(ShadowDistance, shadowDistance, .5f, 3) F(DrawDistance, drawDistance, .5f, 4) \
-    F(DetailDistance, lodDistance, .5f, 4) F(GrassDensity, grass, 0, 1) I(AnisotropicFiltering, anisotropy, 0, 16) I(ShowFrameRate, showFps, 0, 1) I(MorePads, morePads, 0, 1) I(ButtonIcons, buttonIcons, 0, 2) I(Supersampling, ssaa, 1, 4) I(BorderlessWindow, borderless, 0, 1) I(MenuKey, menuKey, 1, 254)
+    F(DetailDistance, lodDistance, .5f, 4) F(GrassDensity, grass, 0, 1) I(AnisotropicFiltering, anisotropy, 0, 16) I(ShowFrameRate, showFps, 0, 1) I(MorePads, morePads, 0, 1) I(ButtonIcons, buttonIcons, 0, 2) I(Supersampling, ssaa, 1, 4) I(BorderlessWindow, borderless, 0, 1) I(MenuKey, menuKey, 1, 254) F(ControllerSensitivity, padSens, 3, 12)
 static const int kSettingsVersion = 3;
 const char* ModDir() { return s_dir; }
 void LoadSettings() {
@@ -57,10 +57,13 @@ static CreateDev_t o_CreateDev; static GetState_t o_GetState; static GetData_t o
 static void *s_mouse, *s_kb;
 static const GUID kMouse = { 0x6F1D2B60,0xD5A0,0x11CF,{0xBF,0xC7,0x44,0x45,0x53,0x54,0,0} }, kKeyb = { 0x6F1D2B61,0xD5A0,0x11CF,{0xBF,0xC7,0x44,0x45,0x53,0x54,0,0} };
 static HRESULT WINAPI Hook_GetState(void* d, DWORD n, void* p) {
-    HRESULT h = o_GetState(d, n, p); if (SUCCEEDED(h) && p && OverlayOpen() && (d == s_mouse || d == s_kb)) memset(p, 0, n); return h;
+    HRESULT h = o_GetState(d, n, p);
+    if (SUCCEEDED(h) && p && d == s_mouse && n >= 8 && (((LONG*)p)[0] || ((LONG*)p)[1])) g_mouseLookTick = (LONG)GetTickCount();
+    if (SUCCEEDED(h) && p && OverlayOpen() && (d == s_mouse || d == s_kb)) memset(p, 0, n); return h;
 }
 static HRESULT WINAPI Hook_GetData(void* d, DWORD sz, DIDEVICEOBJECTDATA* r, DWORD* n, DWORD fl) {
     HRESULT h = o_GetData(d, sz, r, n, fl);
+    if (SUCCEEDED(h) && r && n && d == s_mouse) for (DWORD i = 0; i < *n; i++) { auto* e = (DIDEVICEOBJECTDATA*)((char*)r + i * sz); if (e->dwOfs < 8 && e->dwData) { g_mouseLookTick = (LONG)GetTickCount(); break; } }
     if (SUCCEEDED(h) && r && n && OverlayOpen() && (d == s_mouse || d == s_kb)) {      // keep only releases so nothing sticks
         DWORD k = 0; for (DWORD i = 0; i < *n; i++) { auto* e = (DIDEVICEOBJECTDATA*)((char*)r + i * sz); bool axis = d == s_mouse && e->dwOfs < 12;
             if (!axis && !(e->dwData & 0x80)) { if (k != i) memmove((char*)r + k * sz, e, sz); k++; } } *n = k; }

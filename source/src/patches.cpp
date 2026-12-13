@@ -197,8 +197,15 @@ static float Aspect() {
     return (w > 0 && h > 0) ? w / h : 16.0f / 9.0f;
 }
 static float r_menuFov = 0;                                     // the FOV last picked in a menu this run
-extern "C" float __cdecl Fov_FromMenu(float h) { return r_menuFov = HorizontalToVertical(h < 30 ? 30 : h > 150 ? 150 : h, Aspect()); }
-extern "C" float __cdecl Fov_ToMenu(float v)   { return VerticalToHorizontal(v < 10 ? 10 : v > 150 ? 150 : v, Aspect()); }
+// The options screen reads the FOV and writes it straight back each time it sets up its slider. If the screen size changed
+// in between (a display reset), the two conversions used different shapes and the setting shrank, from 120 to 105 across
+// for example. A value that comes back unchanged (within a slider step) keeps the setting exactly as it was.
+static float r_shownV = -1, r_shownH = -1;
+extern "C" float __cdecl Fov_FromMenu(float h) {
+    if (r_shownV > 0 && fabsf(h - r_shownH) < 0.75f) return r_menuFov = r_shownV;
+    return r_menuFov = HorizontalToVertical(h < 30 ? 30 : h > 150 ? 150 : h, Aspect());
+}
+extern "C" float __cdecl Fov_ToMenu(float v) { r_shownH = VerticalToHorizontal(v < 10 ? 10 : v > 150 ? 150 : v, Aspect()); r_shownV = v; return r_shownH; }
 
 // ---------------------------------------------------------------- reticle height (September build)
 // The trench's reticle sits at a fixed spot on the screen (the "ReticleLocation" of its controller, 30% from the top), and
@@ -234,8 +241,49 @@ NAKED Stub_SetRet() { __asm__(
     "pushad\n push dword ptr [esp+8]\n push dword ptr [esp+36]\n push dword ptr [esp+52]\n push dword ptr [esp+52]\n push dword ptr [esp+52]\n"
     "call _ReticleSet\n add esp, 20\n fstp dword ptr [esp+44]\n popad\n"
     "push ecx\n push ebp\n mov ebp, dword ptr [esp+12]\n jmp dword ptr [_t_setRetBack]\n"); }
+// ---------------------------------------------------------------- controller sensitivity (September build)
+// The game has one camera turn speed: the "Mouse Sensitivity" setting, which the camera controller of the player keeps at
+// +0x14 and applies to the mouse and the right stick alike. While the right stick is the last thing that turned the camera,
+// the controller's own sensitivity is put there instead, and the game's value goes back as soon as the mouse moves.
+extern "C" uintptr_t t_fnFind, t_fnHandle, t_fnComp, t_mgr, t_typeCam;
+uintptr_t t_fnFind, t_fnHandle, t_fnComp, t_mgr, t_typeCam;
+// The camera controller of a player, the way the game finds it (0x719c70): player entity -> its camera -> CoCameraController.
+NAKED Stub_CamCtlOf() { __asm__(
+    "push ebx\n push edi\n push esi\n push ebp\n"
+    "mov edi, dword ptr [esp+20]\n cmp dword ptr [edi], -1\n je 1f\n"
+    "call dword ptr [_t_fnHandle]\n test eax, eax\n jz 1f\n"
+    "mov ecx, dword ptr [_t_mgr]\n mov ecx, dword ptr [ecx]\n test ecx, ecx\n jz 1f\n push eax\n push ecx\n call dword ptr [_t_fnFind]\n"
+    "test eax, eax\n jz 1f\n cmp dword ptr [eax], -1\n je 1f\n"
+    "mov edi, eax\n call dword ptr [_t_fnHandle]\n test eax, eax\n jz 1f\n"
+    "mov edi, dword ptr [_t_typeCam]\n mov edi, dword ptr [edi]\n call dword ptr [_t_fnComp]\n jmp 2f\n"
+    "1: xor eax, eax\n 2: pop ebp\n pop esi\n pop edi\n pop ebx\n ret\n"); }
+static uint8_t* CamCtlOf(void* playerHandle) { return ((uint8_t*(__cdecl*)(void*))(void*)Stub_CamCtlOf)(playerHandle); }
+static bool r_padSensOk = false;
+static float MouseSensSetting() {
+    uint8_t* g = *(uint8_t**)(0xd6214c + g_delta); uint8_t* st = g ? *(uint8_t**)(g + 0x14) : nullptr;
+    float v = st ? *(float*)(st + 0x7c) : 0; return v > 0.1f && v < 100 ? v : 0;
+}
+static void PadSensFrame(uint8_t* player) {        // once per update of the player's controller
+    if (!r_padSensOk) return;
+    uint8_t* cc = CamCtlOf(player + 0x3e0); if (!cc) return;
+    float* rot = (float*)(cc + 0x14), cur = *rot; if (!(cur > 0 && cur < 1000)) return;
+    static uint8_t* lastCc; static float base = 0, baseMouse = 0, wrote = -1, lastPad = -1;
+    // The game's own value: whatever it put there itself (normally the Mouse Sensitivity setting; a level could change it).
+    // A new camera can inherit the value written here for the pad: that one is not the game's.
+    bool took = false;
+    if (cc != lastCc) { if (!(base > 0 && fabsf(cur - lastPad) < 1e-4f)) { base = cur; took = true; } lastCc = cc; }
+    else if (cur != wrote) { base = cur; took = true; }
+    if (took || !(baseMouse > 0)) baseMouse = MouseSensSetting();
+    bool pad = (LONG)(g_padLookTick - g_mouseLookTick) > 0 && g_padLookTick;
+    float want = base;      // the controller gets its own setting, scaled the way the game scaled the mouse's, if it did
+    if (pad) want = lastPad = baseMouse > 0 ? base * cfg.padSens / baseMouse : cfg.padSens;
+    if (want != cur) *rot = want;
+    wrote = want;
+    static int logged = -1, n = 0; if (pad != logged && n < 20) { logged = pad; n++; Log("Camera turn speed: %s (%.2f)", pad ? "controller" : "mouse", want); }
+}
 // Replaces "mov edx,[ebx+0x138]" where the controller (ebx) turns the reticle spot into its aim ray, every update.
 extern "C" float __cdecl ReticleAimY(uint8_t* comp) {
+    PadSensFrame(comp);
     return AdjustReticleY(*(float*)(comp + 0x138), r_placedFov > 0 ? r_placedFov : SettingVFov());
 }
 NAKED Stub_AimY() { __asm__(
@@ -257,8 +305,21 @@ extern "C" void __cdecl ReticleShowLog(uint8_t* hud, uint32_t show, uint32_t ret
 NAKED Stub_ShowRet() { __asm__(
     "pushad\n push dword ptr [esp+32]\n push dword ptr [esp+40]\n push dword ptr [esp+36]\n call _ReticleShowLog\n add esp, 12\n popad\n"
     "push ebx\n mov ebx, dword ptr [esp+8]\n push esi\n jmp dword ptr [_t_showBack]\n"); }
+// The tutorial's "look up" prompt turns Invert Camera Y on when the first look input it sees points down: it writes that
+// into the settings (0x413648, "mov [settings+0x87],cl") and into the camera (bl, passed to 0x719c70). With a mouse that
+// happens easily, and it overrides the player's own choice every time the tutorial runs. Keep the setting from Options:
+// "mov bl,[settings+0x87]" in place of both.
+static void KeepInvertSetting() {
+    static const uint8_t st[] = { 0x88,0x88,0x87,0x00,0x00,0x00, 0x76,0x04, 0xb3,0x01, 0xeb,0x02, 0x32,0xdb };
+    uint8_t* a = (uint8_t*)(0x413648 + g_delta);
+    if (memcmp(a, st, sizeof st)) { Log("Tutorial invert check left as it was (code does not match)"); return; }
+    static const uint8_t keep[] = { 0x8a,0x98,0x87,0x00,0x00,0x00, 0x0f,0x1f,0x80,0x00,0x00,0x00,0x00, 0x90 };
+    Poke((uintptr_t)a, keep, sizeof keep);
+    Log("Invert Camera Y stays as set in Options");
+}
 static void PatchReticle() {
     if (g_build != 9) return;
+    KeepInvertSetting();
     static const uint8_t aim[] = { 0x8b,0x93,0x38,0x01,0x00,0x00 }, setp[] = { 0x51,0x55,0x8b,0x6c,0x24,0x0c }, showp[] = { 0x53,0x8b,0x5c,0x24,0x08,0x56 };
     uint8_t *a = (uint8_t*)(0x4103f7 + g_delta), *s = (uint8_t*)(0x46ce20 + g_delta), *h = (uint8_t*)(0x46cf40 + g_delta), *c = (uint8_t*)(0x418b60 + g_delta);
     if (memcmp(a, aim, 6) || memcmp(s, setp, 6) || memcmp(h, showp, 6) || c[0] != 0xe8 || (uintptr_t)(c + 5) + *(int32_t*)(c + 1) != (uintptr_t)s) {
@@ -269,6 +330,14 @@ static void PatchReticle() {
     b[0] = 0xe9; *(int32_t*)(b + 1) = (int32_t)((uintptr_t)Stub_SetRet - ((uintptr_t)s + 5)); Poke((uintptr_t)s, b, 6);
     *(int32_t*)(b + 1) = (int32_t)((uintptr_t)Stub_ShowRet - ((uintptr_t)h + 5)); Poke((uintptr_t)h, b, 6);
     Log("Reticle follows the FOV");
+    // Controller sensitivity runs in the same per-update hook. It finds the camera controller the way 0x719c70 does.
+    auto callsTo = [](uintptr_t at, uintptr_t to) { uint8_t* p = (uint8_t*)(at + g_delta); return p[0] == 0xe8 && (uintptr_t)(p + 5) + *(int32_t*)(p + 1) == to + g_delta; };
+    static const uint8_t handle[] = { 0x83,0xbe,0xe0,0x03,0x00,0x00,0xff };
+    if (*(uint8_t*)(0x719c70 + g_delta) == 0xa1 && *(uint32_t*)(0x719c71 + g_delta) == 0xd62190 + g_delta && *(uint32_t*)(0x719c93 + g_delta) == 0xd6abbc + g_delta &&
+        callsTo(0x719c77, 0x71a3b0) && callsTo(0x719c88, 0x422ef0) && callsTo(0x719c97, 0x71b6c0) && !memcmp((void*)(0x413656 + g_delta), handle, sizeof handle)) {
+        t_fnFind = 0x71a3b0 + g_delta; t_fnHandle = 0x422ef0 + g_delta; t_fnComp = 0x71b6c0 + g_delta; t_mgr = 0xd62190 + g_delta; t_typeCam = 0xd6abbc + g_delta;
+        r_padSensOk = true; Log("Controller sensitivity %.2f (the mouse keeps the game's own)", cfg.padSens);
+    } else Log("Controller sensitivity unavailable (code does not match)");
 }
 
 // ---------------------------------------------------------------- native "Options" screen open/closed

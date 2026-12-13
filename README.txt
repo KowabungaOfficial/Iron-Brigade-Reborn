@@ -14,6 +14,11 @@ Help & Options > Settings & Controls
 - FOV: the slider's right end is 120 degrees.
   Above the default 79 the reticle moves lower, and the guns still aim
   where it points.
+- CONTROLLER SENSITIVITY (under FOV): how fast the right stick turns the
+  camera, on the same scale as MOUSE SENSITIVITY (8.5 is the game's
+  default). MOUSE SENSITIVITY now only sets the mouse.
+- Invert Camera Y stays as you set it. (The game's tutorial used to turn it
+  on if your first look was downwards.)
 - Display Settings > MORE GRAPHICS OPTIONS:
   frame rate, frame rate counter, borderless window, supersampling,
   texture filter, bloom strength, depth of field, vignette.
