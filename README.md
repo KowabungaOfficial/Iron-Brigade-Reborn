@@ -27,8 +27,7 @@ file is changed, and it works offline.
 Installation
 -------
 
-1. Download the zip from the latest release on the [Releases](../../releases) page
-   (or `dinput8.dll` from this page).
+1. Download the zip from the latest release on the [Releases](../../releases).
 2. Copy `dinput8.dll` and `ibr_net.dll` into the folder that contains `IronBrigade.exe`.
    (`ibr_net.dll` is only for online play: the world list, invite codes and P2P.)
 3. Start the game. In Display Settings, pick your resolution with the highest Hz listed.
