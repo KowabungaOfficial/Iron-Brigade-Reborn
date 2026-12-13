@@ -82,8 +82,9 @@ Controllers and button icons
 -------
 
 - Every pad is read by SDL 2 (built into the DLL) and shown to the game as an Xbox pad.
-- Button icons follow the last device you used. Set **Button Icons** to Xbox or PlayStation
-  to fix them.
+- On Automatic, button icons switch to a controller as soon as it is plugged in or picked up,
+  and to the one still connected when another is unplugged. Set **Button Icons** to Xbox or
+  PlayStation to fix them.
 - Switch pads work by their labels: A confirms, B goes back.
 - A pad whose buttons come out wrong: put a line for it in `gamecontrollerdb.txt` next to
   `IronBrigade.exe` ([SDL format](https://github.com/mdqinc/SDL_GameControllerDB)).
@@ -140,6 +141,9 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.3.2**
+- Button icons on Automatic switch as soon as a controller is plugged in, not only once you press something on it, and switch to the controller that is left when one is unplugged.
 
 **3.3.1**
 - Fixed: Show Frame Rate, the F10 panel, supersampling, texture filtering and PlayStation button icons stopped working a moment after the game started. Windows' Direct3D rewrites the game's function table after every display change, which unhooked the mod; it now hooks back in right away.

@@ -1,4 +1,4 @@
-IRON BRIGADE REBORN 3.3.1
+IRON BRIGADE REBORN 3.3.2
 =========================
 
 INSTALL
@@ -77,7 +77,9 @@ BUTTON ICONS
   PlayStation pads: Cross, Circle, Square, Triangle, L1/R1, L2/R2 and
   the sticks, taken from the game's own PlayStation 3 artwork.
 - MORE GRAPHICS OPTIONS > MORE OPTIONS > BUTTON ICONS:
-  AUTOMATIC (follows the last pad you used), XBOX or PLAYSTATION.
+  AUTOMATIC (switches to a controller as soon as it is plugged in or
+  used, and to the one still connected when another is unplugged), XBOX
+  or PLAYSTATION.
 - Still Xbox-only: the LB/RB arrows on the pilot selection screen and LS/RS
   on the leaderboards. Start and Select show the PS3 START and SELECT pictures.
 - A tutorial message already on screen keeps its icons; the next one
