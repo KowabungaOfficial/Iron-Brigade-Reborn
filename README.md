@@ -129,8 +129,8 @@ Split screen
 
 Two to four players on one PC, in the game's own co-op.
 
-1. On the title screen's main menu pick **Split Screen** (under Start Game), or on the ship open the menu (Esc or
-   Start) and go to **Help & Options > Split Screen**.
+1. On the title screen's main menu pick **Split Screen** (under Start Game). From the ship, go back to the title
+   screen first (Esc or Start > Exit to Title Screen).
 2. Each player presses **A** on their controller, or **Enter** on the keyboard to play with the keyboard and mouse.
    The first to join is player 1. **B** or **Esc** leaves again.
 3. **Start** or **Space** starts. The game goes back to the title screen for a moment and comes back on the ship with
@@ -138,7 +138,8 @@ Two to four players on one PC, in the game's own co-op.
    side), quarters for three or four.
 
 Every player has their own part of the screen, their own menus and their own HUD. To stop, go to **Help & Options >
-End Split Screen** and press Start or Space; player 1 goes back to the title screen and then to the ship alone.
+End Split Screen** (it is there only while split screen is on) and press Start or Space; player 1 goes back to the
+title screen's main menu alone.
 
 - **How it works:** Iron Brigade only plays co-op over the network, so each extra player gets a copy of the game of
   their own, started by player 1's and hidden behind it. The copies play co-op with each other through a link inside
@@ -183,7 +184,7 @@ cd source
 - `menu/` holds the new menu pages, written in Python syntax and compiled to Flash
   bytecode by `menu/build_menu.py` (writes `src/menu_data.h`). Nothing from the game's
   files is included; the pages are added to the game's own Options screen when it loads.
-  `menu/build_pause.py` does the same for the Split Screen item in Help & Options (`src/pause_data.h`).
+  `menu/build_pause.py` does the same for Split Screen in the main menu and End Split Screen in Help & Options (`src/pause_data.h`).
 - Split screen: `src/split.cpp` (starting the other copies), `src/splitnet.cpp` (the local stand-in for Steam's lobbies
   and connections), `src/splitview.cpp` (putting every copy's picture on the screen) and `src/splitinput.cpp` (the join
   screen and passing each player's controller, keyboard and mouse to their copy).
@@ -204,7 +205,7 @@ Changelog
 -------
 
 **3.4.0**
-- New: split screen for 2 to 4 players on one PC, from Split Screen in the title screen's main menu (under Start Game) or Help & Options > Split Screen on the ship. Each player joins with A on their own controller, or Enter on the keyboard to play with the keyboard and mouse; the screen splits one above the other or side by side for two players, in quarters for three or four. Every player has their own view, menus, HUD and progress. Each extra player plays in a copy of the game of their own, joined to player 1's co-op game through a link inside the mod (no internet or Steam lobby needed). Works with Steam in offline mode. Cutscenes and videos show over the whole screen. Sound comes from player 1's copy. End it from Help & Options > End Split Screen.
+- New: split screen for 2 to 4 players on one PC, from Split Screen in the title screen's main menu (under Start Game). Each player joins with A on their own controller, or Enter on the keyboard to play with the keyboard and mouse; the screen splits one above the other or side by side for two players, in quarters for three or four. Every player has their own view, menus, HUD and progress. Each extra player plays in a copy of the game of their own, joined to player 1's co-op game through a link inside the mod (no internet or Steam lobby needed). Works with Steam in offline mode. Cutscenes and videos show over the whole screen. Sound comes from player 1's copy. End it from Help & Options > End Split Screen.
 - New: Grass Brightness in the F10 panel, 50% by default. The game lights its grass without shadows, so on sunny maps it was far brighter than the ground (and the mech standing in it), and with Grass Distance whole islands glowed. 100% is the game's own; Original Look sets it.
 - The log now says which sound device the game plays on, and if Windows had the game muted or at zero in its Volume Mixer it is turned back up.
 - Fixed: at a wide FOV the reticle's spot depended on the shape of the screen. Every player's game works out every player's aim through it, so players with differently shaped pictures (split screen, or a wide screen online) could fall out of step in co-op. The spot now depends on the FOV only, as on a 16:9 screen.

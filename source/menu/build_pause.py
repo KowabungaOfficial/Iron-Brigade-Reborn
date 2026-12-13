@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-# Compiles pause.py and writes ../src/pause_data.h: one sprite of our own whose init script adds the Split Screen item
-# to the game's Help & Options list. The mod puts it into PauseMenu.gfx right after the game's own Options class.
+# Compiles pause.py and writes ../src/pause_data.h: one sprite of our own whose init script adds Split Screen to the
+# title screen's main menu and End Split Screen to Help & Options. The mod puts it into PauseMenu.gfx right after the
+# game's own Options class.
 import ast,struct,os
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 from ascomp import C,tag

@@ -91,15 +91,16 @@ GRASS BRIGHTNESS (F10 PANEL)
   default; 100% is the game's own brightness.
 
 SPLIT SCREEN (2 TO 4 PLAYERS ON ONE PC)
-1. Pick SPLIT SCREEN in the title screen's main menu (under Start Game),
-   or on the ship open the menu and go to Help & Options > SPLIT SCREEN.
+1. Pick SPLIT SCREEN in the title screen's main menu (under Start Game).
+   From the ship, go back to the title screen first.
 2. Each player presses A on their controller, or Enter on the keyboard to
    play with the keyboard and mouse. The first to join is player 1.
    B or Esc leaves again. Y or Tab: two players one above the other, or
    side by side. Three or four players get quarters.
 3. Start or Space starts. The game goes back to the title screen for a
    moment and comes back split.
-- To stop: Help & Options > END SPLIT SCREEN, then Start or Space.
+- To stop: Help & Options > END SPLIT SCREEN (there only while split
+  screen is on), then Start or Space.
 - Each extra player plays in a copy of the game of their own, hidden behind
   player 1's and joined to player 1's co-op game through a link inside the
   mod. No internet, Steam lobby or second account is needed, and it works

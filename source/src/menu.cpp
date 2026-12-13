@@ -144,7 +144,8 @@ static bool BuildMenu(const char* src) {
 bool g_nativeMenu = false;
 static bool EndsWith(const char* p, const char* want) { size_t n = p ? strlen(p) : 0; size_t k = strlen(want); if (n < k) return false; p += n - k; for (; *want; want++, p++) { char c = *p == '/' ? '\\' : (char)(*p | ((*p >= 'A' && *p <= 'Z') ? 32 : 0)); if (c != *want) return false; } return true; }
 static bool IsOptions(const char* p) { return EndsWith(p, "options\\opt\\options.gfx"); }
-// Split screen: the game's Help & Options list (PauseMenu.gfx) gets a "Split screen" item, in player 1's copy only.
+// Split screen: the title screen's main menu gets "Split screen" and Help & Options "End split screen" (both in
+// PauseMenu.gfx), in player 1's copy only.
 static char s_pause[MAX_PATH];
 static bool BuildPause() {
     char path[MAX_PATH * 2]; GetModuleFileNameA(nullptr, path, MAX_PATH); if (char* c = strrchr(path, '\\')) strcpy(c + 1, "Data\\UI\\PauseMenu\\Opt\\PauseMenu.gfx");
@@ -163,7 +164,7 @@ static bool BuildPause() {
     }
     *(uint32_t*)(o.b + 4) = (uint32_t)o.n; ok = false;
     if (done == 1) { char tmp[MAX_PATH]; GetTempPathA(sizeof tmp, tmp); snprintf(s_pause, sizeof s_pause, "%sIronBrigadeReborn_PauseMenu.gfx", tmp); if (FILE* w = fopen(s_pause, "wb")) { ok = fwrite(o.b, 1, o.n, w) == o.n; ok = fclose(w) == 0 && ok; } }
-    free(o.b); free(b); Log(ok ? "Split Screen added to Help & Options" : "Split Screen could not be added to Help & Options"); return ok;
+    free(o.b); free(b); Log(ok ? "Split Screen added to the main menu" : "Split Screen could not be added to the main menu"); return ok;
 }
 // The game's menu loader asks one object to open files, and that object looks inside the data packs. For this one screen
 // it gets the engine's own "file on disk" object instead, pointing at the prepared copy.
