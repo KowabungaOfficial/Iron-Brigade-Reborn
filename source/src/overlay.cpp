@@ -252,7 +252,7 @@ static void DrawPanel() {
         Mult("Shadow distance", &cfg.shadowDistance, .5f, 3, "How far away the sun still casts shadows. Shadows near you stay as sharp as before.");
         Mult("Draw distance", &cfg.drawDistance, .5f, 4, "How far away smaller objects stay visible. Higher shows more in the distance.");
         Mult("Object detail", &cfg.lodDistance, .5f, 4, "How far away models and materials keep their full detail. Higher is more detailed.");
-        Mult("Grass", &cfg.grass, 0, 1, "How much grass is drawn. 0% turns it off.");
+        Mult("Grass", &cfg.grass, 0, 4, "0% turns grass off, 100% is the original amount and distance. Above 100% grass reaches further; at 400% all grass is drawn out to 176 units around you, the edge of the area the game keeps grass in.");
         ImGui::SeparatorText("Controllers");
         if (ImGui::SliderFloat("Controller sensitivity", &cfg.padSens, 3, 12, "%.1f", ImGuiSliderFlags_AlwaysClamp)) s_dirty = true;
         ImGui::SameLine(); if (ImGui::SmallButton("Default##pad")) { cfg.padSens = 8.5f; s_dirty = true; }

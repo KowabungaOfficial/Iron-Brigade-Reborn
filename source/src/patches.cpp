@@ -386,6 +386,41 @@ static void BenchPump() {
     }
 }
 #endif
+// ---------------------------------------------------------------- grass reach (September build)
+// Grass lives in an 11 x 11 grid of ground tiles that follows the camera, and the renderer draws none of it past 176
+// units (0xc1efa8). Inside that, each kind of grass has its own, much shorter fade distance (23, 50 and 75 units in the
+// first level): a tile only gets a kind of grass while the camera is within that distance plus a short fade band
+// (0x686380), and the grass passes fade it out there (0x6abb60, 0x6ac130). Above 100% the Grass setting moves every
+// kind's distance towards the 176 edge: at 400% all grass reaches the edge of the grid.
+extern "C" { float g_grassT = 0, g_grassEdge = 176.0f, g_grassZero = 0; }
+#define GRASS_REACH(reg, scratch, src) \
+    "movss " reg ", dword ptr " src "\n sub esp, 16\n movups [esp], " scratch "\n movss " scratch ", dword ptr [_g_grassEdge]\n" \
+    "subss " scratch ", " reg "\n maxss " scratch ", dword ptr [_g_grassZero]\n mulss " scratch ", dword ptr [_g_grassT]\n" \
+    "addss " reg ", " scratch "\n movups " scratch ", [esp]\n add esp, 16\n ret\n"
+NAKED Stub_GrassTile() { __asm__(GRASS_REACH("xmm1", "xmm2", "[eax+ebp+4]")); }   // which tiles get each kind of grass
+NAKED Stub_GrassDraw() { __asm__(GRASS_REACH("xmm4", "xmm0", "[edx+4]")); }       // where the grass passes fade it out
+static bool r_grassOk = false;
+static void PatchGrass() {
+    if (g_build != 9) return;
+    static const uint8_t draw[] = { 0xf3,0x0f,0x10,0x62,0x04 }, tile[] = { 0xf3,0x0f,0x10,0x4c,0x28,0x04 };
+    uint8_t *d1 = (uint8_t*)(0x6abd75 + g_delta), *d2 = (uint8_t*)(0x6ac345 + g_delta), *t = (uint8_t*)(0x68658a + g_delta);
+    if (memcmp(d1, draw, 5) || memcmp(d2, draw, 5) || memcmp(t, tile, 6) || *(float*)(0xc1efa8 + g_delta) != 176.0f) {
+        Log("Grass reach unavailable (code does not match)"); return; }
+    uint8_t b[6] = { 0xe8, 0, 0, 0, 0, 0x90 };
+    *(int32_t*)(b + 1) = (int32_t)((uintptr_t)Stub_GrassDraw - ((uintptr_t)d1 + 5)); Poke((uintptr_t)d1, b, 5);
+    *(int32_t*)(b + 1) = (int32_t)((uintptr_t)Stub_GrassDraw - ((uintptr_t)d2 + 5)); Poke((uintptr_t)d2, b, 5);
+    *(int32_t*)(b + 1) = (int32_t)((uintptr_t)Stub_GrassTile - ((uintptr_t)t + 5)); Poke((uintptr_t)t, b, 6);
+    r_grassOk = true;
+}
+static void GrassReach() {
+    if (!r_grassOk) return;
+    float t = cfg.grass <= 1.0f ? 0.0f : cfg.grass >= 4.0f ? 1.0f : (cfg.grass - 1.0f) / 3.0f;
+    static float logged = 0; static DWORD since = 0;
+    if (t != g_grassT) { g_grassT = t; since = GetTickCount(); }
+    if (since && GetTickCount() - since > 1500 && logged != t) {       // once the slider has settled
+        logged = t; since = 0; Log(t >= 1 ? "Grass drawn to the edge of its grid (176 units)" : "Grass reaches %.0f%% of the way from its own distance to the grid edge", t * 100); }
+}
+
 // ---------------------------------------------------------------- per-frame effect switches
 static float* s_pCascadeEnd; static float s_cascadeEnd = 0;
 static inline float Min3(float a, float b, float c) { float m = a < b ? a : b; return m < c ? m : c; }
@@ -410,10 +445,11 @@ extern "C" void __cdecl ApplyFrameOverrides(uint8_t*, uint8_t* f) {
         float m = Min3(FL(0x144), FL(0x158), FL(0x3ec)) * cfg.lodDistance;   // model detail: distance is divided by the smallest
         FL(0x144) = FL(0x158) = FL(0x3ec) = m;
     }
-    if (cfg.grass != 1.0f) {                                         // grass uses the smallest of three
+    if (cfg.grass < 1.0f) {                                          // grass uses the smallest of three
         float g = Min3(FL(0x140), FL(0x154), FL(0x3e8)) * cfg.grass;
         FL(0x140) = FL(0x154) = FL(0x3e8) = g;
     }
+    GrassReach();
     // Sun shadows come in two cascades: near (to 60.8 units) and far (to 228). Only the far end moves, so shadows reach
     // further while the cascade around the player keeps its full sharpness.
     if (s_cascadeEnd) { float end = s_cascadeEnd * cfg.shadowDistance; if (*s_pCascadeEnd != end) *s_pCascadeEnd = end; }
@@ -539,6 +575,7 @@ bool ApplyPatches(HMODULE exe) {
         s_pCascadeEnd = (float*)VA(0xd040a4); if (*s_pCascadeEnd == 228.0f) s_cascadeEnd = 228.0f; else Log("Shadow distance unavailable");
         g_gfxPatched = true; Log("Effects, FOV and menu hooks installed");
         PatchReticle();
+        PatchGrass();
     } else snprintf(g_status, sizeof g_status, "Effect controls unavailable: %s", g_why);
 
     // frame rate

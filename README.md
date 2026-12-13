@@ -50,8 +50,11 @@ Features
 - **Graphics options in the game's own menu:** frame rate, frame rate counter, texture
   filtering up to 16x, bloom strength, depth of field, vignette, color grading and fog
   on/off.
-- **Distance and detail:** draw distance and object detail up to 400%, shadow distance up to 300%,
-  and grass density. They scale the game's own settings, so 100 is the original.
+- **Distance and detail:** draw distance and object detail up to 400%, shadow distance up to 300%.
+  They scale the game's own settings, so 100 is the original.
+- **Grass:** 0 to 100% sets how much grass there is; above 100% it reaches further, and at 400%
+  every kind of grass is drawn out to 176 units around you, the edge of the area the game keeps
+  grass in.
 - **Presets:** Clean Image, Original Look and Highest Quality.
 - **Controllers:** Xbox 360 / One / Series, PlayStation 5 / 5 Edge / 4 / 3, Switch Pro and
   Joy-Cons, 8BitDo, Stadia, Luna and hundreds of other pads, by cable or Bluetooth.
@@ -147,6 +150,9 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.3.5**
+- The Grass slider now goes up to 400. Each kind of grass used to stop at its own short distance (23, 50 or 75 units in the first level), so only the ground near you had grass. Above 100 it reaches further, and at 400 all grass is drawn out to 176 units around you. That is the edge of the area the game keeps grass in, which moves with you. 100 and below work as before. Highest Quality now sets 400.
 
 **3.3.4**
 - The reticle sits lower at wide FOV settings, so it isn't up near the horizon at 120. It moves with the FOV: nothing changes at the default 79, and at 120 it sits about a sixth of the screen height lower. Your shots still land inside it, because the game aims through the reticle. A FOV change made during a mission applies from the next mission or reload (the HUD places its reticle when it starts).
