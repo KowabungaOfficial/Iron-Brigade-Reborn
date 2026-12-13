@@ -52,9 +52,11 @@ Features
   on/off.
 - **Distance and detail:** draw distance and object detail up to 400%, shadow distance up to 300%.
   They scale the game's own settings, so 100 is the original.
-- **Grass:** 0 to 100% sets how much grass there is; above 100% it reaches further, and at 400%
-  every kind of grass is drawn out to 176 units around you, the edge of the area the game keeps
-  grass in.
+- **Grass:** 0 to 100% sets how much grass there is, and Grass Distance how far it reaches:
+  Original, or all grass out to 176, 336 or 496 units around you (Far, Very Far, Maximum).
+  The game keeps grass in a grid of tiles around you; the mod makes that grid 31 by 31 tiles
+  instead of 11 by 11 so Maximum has grass to draw. Further grass costs frame rate: at 4K with
+  4x supersampling, 120 fps became about 105 on Very Far and about 67 on Maximum.
 - **Presets:** Clean Image, Original Look and Highest Quality.
 - **Controllers:** Xbox 360 / One / Series, PlayStation 5 / 5 Edge / 4 / 3, Switch Pro and
   Joy-Cons, 8BitDo, Stadia, Luna and hundreds of other pads, by cable or Bluetooth.
@@ -73,11 +75,12 @@ Help & Options > Settings & Controls
 
 | Page | Options |
 | --- | --- |
-| Settings & Controls | FOV (right end = 120), Controller Sensitivity |
-| Display Settings | Resolution, VSync, shadows, SSAO, FXAA, bloom (the game's own) |
-| Display Settings > More Graphics Options | Frame rate, frame rate counter, borderless window, supersampling, texture filter, bloom strength, depth of field, vignette |
-| More Graphics Options > More Options | Draw distance, object detail, shadow distance, grass, color grading, fog, button icons, more pads |
-| More Options > Presets | Clean Image, Original Look, Highest Quality |
+| Settings & Controls | Invert Camera Y, Controller Vibration, Mouse Sensitivity, Controller Sensitivity, FOV (right end = 120), the remapping pages, Audio Settings, Display Settings, Graphics Options |
+| Display Settings | Subtitles, brightness, resolution, fullscreen, borderless window, VSync, shadows, SSAO, FXAA, bloom on/off |
+| Graphics Options | Frame rate, frame rate counter, supersampling, draw distance, object detail, shadow distance, grass, grass distance, texture filter |
+| Graphics Options > More Options | Bloom strength, depth of field, vignette, color grading, fog, button icons, more pads, presets (Clean Image, Original Look, Highest Quality) |
+
+Upload Error Reports is hidden to make room on Settings & Controls.
 
 The `-ssaa2x` and `-ssaa4x` launch options still work while Supersampling is set to Off;
 a setting in the menu takes their place.
@@ -94,7 +97,7 @@ Controllers and button icons
 - A pad whose buttons come out wrong: put a line for it in `gamecontrollerdb.txt` next to
   `IronBrigade.exe` ([SDL format](https://github.com/mdqinc/SDL_GameControllerDB)).
 - **More Pads** off leaves only the game's own Xbox controller support.
-- **Controller Sensitivity** (Settings & Controls, under FOV) sets how fast the right stick turns
+- **Controller Sensitivity** (Settings & Controls, under Mouse Sensitivity) sets how fast the right stick turns
   the camera, on the same scale as the game's Mouse Sensitivity (8.5 is the game's default). In
   the original game one setting drove both; Mouse Sensitivity now only sets the mouse. Whichever
   of the two you touched last turns the camera at its own speed.
@@ -150,6 +153,14 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.3.6**
+- Grass reaches much further. New Grass Distance setting on the Graphics Options page: Original, Far (176 units), Very Far (336) and Maximum (496), almost three times as far as 3.3.5 could go. The game keeps grass in a grid of tiles that moves with you; the grid is now 31 by 31 tiles instead of 11 by 11, so there is grass out there to draw. The Grass slider is back to 0 to 100 and sets only how much grass there is. A Grass setting above 100 from 3.3.5 becomes Far. Highest Quality sets Maximum.
+- Fewer menus to click through: Graphics Options is now a button on the Settings & Controls page, and the added settings fit on two pages (Graphics Options and More Options, which also holds the presets) instead of three pages reached through Display Settings.
+- Borderless Window moved to Display Settings, right under Fullscreen.
+- The settings pages share one background with a heading and ten even rows, and every setting sits centered on its row. Rows that hold a single button no longer have the column line running through them.
+- Upload Error Reports is hidden to make room on Settings & Controls.
+- Fixed: on Display Settings, VSync, Shadow Mapping, SSAO, FXAA and Bloom sat a little above the middle of their rows.
 
 **3.3.5**
 - The Grass slider now goes up to 400. Each kind of grass used to stop at its own short distance (23, 50 or 75 units in the first level), so only the ground near you had grass. Above 100 it reaches further, and at 400 all grass is drawn out to 176 units around you. That is the edge of the area the game keeps grass in, which moves with you. 100 and below work as before. Highest Quality now sets 400.

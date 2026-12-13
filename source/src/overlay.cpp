@@ -252,7 +252,10 @@ static void DrawPanel() {
         Mult("Shadow distance", &cfg.shadowDistance, .5f, 3, "How far away the sun still casts shadows. Shadows near you stay as sharp as before.");
         Mult("Draw distance", &cfg.drawDistance, .5f, 4, "How far away smaller objects stay visible. Higher shows more in the distance.");
         Mult("Object detail", &cfg.lodDistance, .5f, 4, "How far away models and materials keep their full detail. Higher is more detailed.");
-        Mult("Grass", &cfg.grass, 0, 4, "0% turns grass off, 100% is the original amount and distance. Above 100% grass reaches further; at 400% all grass is drawn out to 176 units around you, the edge of the area the game keeps grass in.");
+        Mult("Grass", &cfg.grass, 0, 1, "How much grass is drawn. 0% turns it off.");
+        { static const char* gd[] = { "Original", "Far (176 units)", "Very far (336 units)", "Maximum (496 units)" }; int g = cfg.grassReach < 0 || cfg.grassReach > 3 ? 0 : cfg.grassReach;
+          if (ImGui::BeginCombo("Grass distance", gd[g])) { for (int i = 0; i < 4; i++) if (ImGui::Selectable(gd[i], i == g)) { cfg.grassReach = i; s_dirty = true; } ImGui::EndCombo(); }
+          Tip("Original: each kind of grass stops at its own short distance. Far, Very far and Maximum draw all grass out to that distance around you. Maximum costs the most frame rate."); }
         ImGui::SeparatorText("Controllers");
         if (ImGui::SliderFloat("Controller sensitivity", &cfg.padSens, 3, 12, "%.1f", ImGuiSliderFlags_AlwaysClamp)) s_dirty = true;
         ImGui::SameLine(); if (ImGui::SmallButton("Default##pad")) { cfg.padSens = 8.5f; s_dirty = true; }
