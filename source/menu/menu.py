@@ -77,8 +77,7 @@ def gpFill():
     this.gpSlider(a.r5, 10, "BLOOM", 0, 200)
     this.gpToggle(a.r6, 3, "DEPTH OF FIELD")
     this.gpToggle(a.r7, 4, "VIGNETTE")
-    this.gpToggle(a.r8, 5, "FILM GRAIN")
-    this.gpButton(a.r9, "MORE OPTIONS", "gpMore")
+    this.gpButton(a.r8, "MORE OPTIONS", "gpMore")
     b = this.page7
     b.h0.text = "DISTANCE AND DETAIL"
     b.h1.text = "MORE"
@@ -140,7 +139,7 @@ def setupMenuControls():
     a = this.page6
     b = this.page7
     c = this.page8
-    la = [a.r0, a.r1, a.r2, a.r3, a.r4, a.r5, a.r6, a.r7, a.r8, a.r9]
+    la = [a.r0, a.r1, a.r2, a.r3, a.r4, a.r5, a.r6, a.r7, a.r8]
     lb = [b.r0, b.r1, b.r2, b.r3, b.r4, b.r5, b.r6, b.r7, b.r8]
     lc = [c.r0, c.r1, c.r2]
     if this.m_bIsGamepad == False:

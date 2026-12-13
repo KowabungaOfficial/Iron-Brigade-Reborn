@@ -14,7 +14,7 @@ Help & Options > Settings & Controls
 - FOV: the slider's right end is 120 degrees.
 - Display Settings > MORE GRAPHICS OPTIONS:
   frame rate, frame rate counter, borderless window, supersampling,
-  texture filter, bloom strength, depth of field, vignette, film grain.
+  texture filter, bloom strength, depth of field, vignette.
 - MORE GRAPHICS OPTIONS > MORE OPTIONS:
   draw distance, object detail, shadow distance, grass, color grading,
   fog, button icons, more pads on/off.
@@ -46,7 +46,6 @@ THE SLIDERS (100 = the game's original)
 - Bloom: 0 is no glow, 200 is twice the original.
 These scale the game's own settings for each level, so the game's changes
 during missions and cutscenes still happen.
-Film grain only shows in scenes where the game uses it.
 
 FIRST LAUNCH
 - Display Settings > Resolution: pick 3840x2160 with the highest Hz listed.

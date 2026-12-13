@@ -197,8 +197,8 @@ static void BenchPump() {
         else if (!strcmp(op, "fx")) { b_fn = 0; b_bn = 0; Log("cmd frame overrides cleared"); }
         else if (!strcmp(op, "fb") && b_bn < 16) { int i = 0; while (i < b_bn && b_bo[i] != (int)off) i++; b_bo[i] = off; b_bv[i] = (uint8_t)v; if (i == b_bn) b_bn++; Log("cmd frame byte+%x = %d", off, (int)v); }
         else if (!strcmp(op, "bdump") && b_frame) { int c = (int)v; if (c < 1) c = 1; if (c > 64) c = 64; char s[400]; int o = snprintf(s, sizeof s, "bdump %x:", off); for (int i = 0; i < c; i++) o += snprintf(s + o, sizeof s - o, " %d", b_frame[off + i]); Log("%s", s); }
-        else if (!strcmp(op, "state")) Log("state: rate %d fps %d dof %d vig %d grain %d grade %d fog %d bloom %g shadow %g draw %g lod %g grass %g af %d pads %d icons %d ssaa %d borderless %d | ps icons %d, game sees pad %d, ssaa live %d, borderless now %d",
-            cfg.frameRate, cfg.showFps, cfg.dof, cfg.vignette, cfg.grain, cfg.colorGrade, cfg.fog, cfg.bloomStrength, cfg.shadowDistance, cfg.drawDistance, cfg.lodDistance, cfg.grass, cfg.anisotropy, cfg.morePads, cfg.buttonIcons, cfg.ssaa, cfg.borderless, UsePsIcons(), BenchPadSeen(), DisplaySsaaLive(), DisplayBorderless());
+        else if (!strcmp(op, "state")) Log("state: rate %d fps %d dof %d vig %d grade %d fog %d bloom %g shadow %g draw %g lod %g grass %g af %d pads %d icons %d ssaa %d borderless %d | ps icons %d, game sees pad %d, ssaa live %d, borderless now %d",
+            cfg.frameRate, cfg.showFps, cfg.dof, cfg.vignette, cfg.colorGrade, cfg.fog, cfg.bloomStrength, cfg.shadowDistance, cfg.drawDistance, cfg.lodDistance, cfg.grass, cfg.anisotropy, cfg.morePads, cfg.buttonIcons, cfg.ssaa, cfg.borderless, UsePsIcons(), BenchPadSeen(), DisplaySsaaLive(), DisplayBorderless());
         else if (!strcmp(op, "af")) InterlockedExchange(&b_afReq, 1);
         else if ((!strcmp(op, "dump") && b_frame) || (!strcmp(op, "edump") && e)) { uint8_t* b = op[0] == 'd' ? b_frame : e; int c = (int)v; if (c < 1) c = 1; if (c > 64) c = 64;
             char s[1200]; int o = snprintf(s, sizeof s, "%s %x:", op, off); for (int i = 0; i < c && o < (int)sizeof s - 20; i++) o += snprintf(s + o, sizeof s - o, " %g", *(float*)(b + off + 4 * i)); Log("%s", s); }
@@ -222,7 +222,6 @@ extern "C" void __cdecl ApplyFrameOverrides(uint8_t*, uint8_t* f) {
     if (!cfg.dof)        fl[0x7b] = 0;
     if (!cfg.colorGrade) fl[0x7f] = 0;
     if (!cfg.fog)        fl[0x0d] = 0;
-    if (!cfg.grain)      FL(0x3d8) = 0.0f;
     if (!cfg.vignette) { *(uint32_t*)(f + 0x3c8) = 0x2e; FL(0x3bc) = FL(0x3c0) = FL(0x3c4) = 1.0f; }
     if (cfg.bloomStrength != 1.0f) FL(0x358) *= cfg.bloomStrength;
     // The game's own quality scales (detailCullingScale, shaderLODScale, meshLODBias, ambmeshDensityScale in

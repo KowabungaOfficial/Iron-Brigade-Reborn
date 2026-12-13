@@ -18,7 +18,7 @@ static float ReadF(const char* k, float d, float lo, float hi) { char b[32], s[3
 static int ReadI(const char* k, int d, int lo, int hi) { int v = (int)GetPrivateProfileIntA(SEC, k, d, s_ini); return v < lo ? lo : v > hi ? hi : v; }
 static void WriteF(const char* k, float v) { char b[32]; snprintf(b, sizeof b, "%g", v); WritePrivateProfileStringA(SEC, k, b, s_ini); }
 #define FIELDS(I, F) \
-    I(FrameRate, frameRate, 30, 240) I(DepthOfField, dof, 0, 1) I(Vignette, vignette, 0, 1) I(FilmGrain, grain, 0, 1) I(ColorGrading, colorGrade, 0, 1) \
+    I(FrameRate, frameRate, 30, 240) I(DepthOfField, dof, 0, 1) I(Vignette, vignette, 0, 1) I(ColorGrading, colorGrade, 0, 1) \
     I(Fog, fog, 0, 1) F(BloomStrength, bloomStrength, 0, 2) F(ShadowDistance, shadowDistance, .5f, 3) F(DrawDistance, drawDistance, .5f, 4) \
     F(DetailDistance, lodDistance, .5f, 4) F(GrassDensity, grass, 0, 1) I(AnisotropicFiltering, anisotropy, 0, 16) I(ShowFrameRate, showFps, 0, 1) I(MorePads, morePads, 0, 1) I(ButtonIcons, buttonIcons, 0, 2) I(Supersampling, ssaa, 1, 4) I(BorderlessWindow, borderless, 0, 1) I(MenuKey, menuKey, 1, 254)
 static const int kSettingsVersion = 3;
@@ -26,6 +26,7 @@ const char* ModDir() { return s_dir; }
 void LoadSettings() {
     if (GetPrivateProfileIntA(SEC, "PlayStationPad", 1, s_ini) == 0 && GetPrivateProfileIntA(SEC, "MorePads", -1, s_ini) == -1) WriteF("MorePads", 0);   // 2.0/3.0 setting
     WritePrivateProfileStringA(SEC, "PlayStationPad", nullptr, s_ini);
+    WritePrivateProfileStringA(SEC, "FilmGrain", nullptr, s_ini);          // until 3.3: the game never draws film grain
 #define I(n, f, lo, hi) cfg.f = ReadI(#n, cfg.f, lo, hi);
 #define F(n, f, lo, hi) cfg.f = ReadF(#n, cfg.f, lo, hi);
     FIELDS(I, F)

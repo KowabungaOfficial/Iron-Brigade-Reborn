@@ -203,7 +203,7 @@ static void DrawPanel() {
         ImGui::Text("%.0f fps drawn, %.0f game updates per second, %ux%u", g_fps, g_tps, s_w, s_h);
         if (g_status[0]) ImGui::TextColored(ImVec4(1, .6f, .3f, 1), "%s", g_status);
         if (ImGui::Button("Clean image")) { ApplyPreset(1); s_dirty = true; }
-        Tip("Turns off depth of field, vignette and film grain.");
+        Tip("Turns off depth of field and vignette.");
         ImGui::SameLine(); if (ImGui::Button("Original look")) { ApplyPreset(2); s_dirty = true; }
         Tip("Puts every effect and distance back to how the game shipped. Frame rate is left alone.");
         ImGui::SameLine(); if (ImGui::Button("Highest quality")) { ApplyPreset(3); s_dirty = true; }
@@ -236,7 +236,6 @@ static void DrawPanel() {
         ImGui::SeparatorText("Lens and screen effects");
         Check("Depth of field", &cfg.dof, "Blurs things that are out of focus.");
         Check("Vignette", &cfg.vignette, "Darkens the edges of the screen.");
-        Check("Film grain", &cfg.grain);
         Check("Color grading", &cfg.colorGrade, "Per-level contrast, saturation and tint.");
         Native("Bloom", 0x15c, "Glow around bright areas."); Mult("Bloom strength", &cfg.bloomStrength, 0, 2, "100% is the original strength.");
         Check("Fog", &cfg.fog, "Distance and height fog. Turning it off can show the edge of the world.");
