@@ -16,7 +16,7 @@ P6,P7,INIT,PANEL,PANEL1,PANEL6,PANEL7=900,901,902,906,907,908,909
 exec(open('layout.py').read())
 def y(t,k): return SLOTS[k]+OFF[t]
 # ROW(TOG,5) in menu.py stands for where a toggle goes in row 5
-src=re.sub(r'ROW\((\w+),\s*(\d)\)',lambda m:repr(round(y(globals()[m.group(1)],int(m.group(2))),2)),open('menu.py').read())
+src=re.sub(r'ROW\((\w+),\s*(\d+)\)',lambda m:repr(round(y(globals()[m.group(1)],int(m.group(2))),2)),open('menu.py').read()).replace('LOWER',repr(LOWER))
 code=C().body(ast.parse(src).body,False)
 def bits(vals):                      # signed values packed with one shared width (as SWF records want)
     n=max(1,max(abs(v).bit_length() for v in vals)+1); return n
@@ -39,19 +39,22 @@ def place_m(depth,ch,sx,sy,tx,ty,clip=None):  # PlaceObject2 with a scaled matri
     return tag(26,bytes([0x46 if clip else 6])+struct.pack('<HH',depth,ch)+w.out()+(struct.pack('<H',clip) if clip else b''))
 def cut(depth,x0,y0,x1,y1,dx,dy):    # a copy of the art moved by (dx,dy), shown only inside (x0,y0)-(x1,y1)
     return place_m(depth,MASK,(x1-x0)/222,(y1-y0)/8,x0,y0+MASK_DY,clip=depth+1)+place_m(depth+1,BG,1,1,dx,dy)
-def mkpanel(cid,first=None,extra=False):  # background, any column-line patch from row `first` down, the strip, and
-    d=place(1,BG,0,0)                      # on the long pages an eleventh row (a full-width button, so no column line)
-    if first is not None: d+=cut(2,DIV_X-DIV_W/2,LINES[first],DIV_X+DIV_W/2,LINES[10]+6,DIV_SHIFT,0)
-    d+=cut(4,23,STRIP_Y0,487,STRIP_Y1,0,STRIP_Y0-STRIP_SRC)
-    if extra:
-        h=LINES[11]-LINES[10]
-        d+=cut(6,23,LINES[10]-0.5,487,LINES[11]+1,0,h)+cut(8,DIV_X-DIV_W/2,LINES[10]-0.5,DIV_X+DIV_W/2,LINES[11]+1,DIV_SHIFT,h)
+def mkpanel(cid,first=None,rows=10,buttons=()):  # background, any column-line patch from row `first` down, the strip,
+    d=place(1,BG,0,0)                               # and rows under the art's ten (`buttons`: those that hold a
+    if first is not None: d+=cut(2,DIV_X-DIV_W/2,LINES[first],DIV_X+DIV_W/2,LINES[10]+6,DIV_SHIFT,0)   # full-width button,
+    d+=cut(4,23,STRIP_Y0,487,STRIP_Y1,0,STRIP_Y0-STRIP_SRC)                                           # so no column line)
+    h=LINES[10]-LINES[9]
+    for k in range(10,rows):
+        dy=(k-9)*h; dep=6+(k-10)*4
+        d+=cut(dep,23,LINES[k]-0.5,487,LINES[k+1]+1,0,dy)
+        if k in buttons: d+=cut(dep+2,DIV_X-DIV_W/2,LINES[k]-0.5,DIV_X+DIV_W/2,LINES[k+1]+1,DIV_SHIFT,dy)
     return tag(39,struct.pack('<HH',cid,1)+d+tag(1,b'')+tag(0,b''))
-panel=mkpanel(PANEL)+mkpanel(PANEL1,5)+mkpanel(PANEL6,None,True)+mkpanel(PANEL7,8,True)
+panel=mkpanel(PANEL,None,11)+mkpanel(PANEL1,5)+mkpanel(PANEL6,None,12,(11,))+mkpanel(PANEL7,8,11,(10,))
 defs=page(P6,ROWS6,PANEL6)+page(P7,ROWS7,PANEL7)
 places=place(360,P6,-23,0,'page6')+place(365,P7,-23,0,'page7')
-# Display page (sprite 88): the composite background, no "ADVANCED" heading, Borderless Window under Fullscreen.
-p3=remove(1)+place(1,PANEL,0,0)+remove(103)+place(120,TOG,53,y(TOG,4),'gp_borderless')
+# Display page (sprite 88): the composite background with an eleventh row, no "ADVANCED" heading, Borderless Window
+# under Fullscreen, TAA under the game's own anti-aliasing.
+p3=remove(1)+place(1,PANEL,0,0)+remove(103)+place(120,TOG,53,y(TOG,4),'gp_borderless')+place(123,TOG,53,y(TOG,9),'gp_taa')
 # Settings & Controls (sprite 98): the composite background, Controller Sensitivity, and the Graphics Options button.
 p1=remove(1)+place(1,PANEL1,0,0)+place(121,SLI,53,y(SLI,3),'gp_padsens')+place(122,BTN,0,y(BTN,9),'gp_graphics')
 init=tag(39,struct.pack('<HH',INIT,0)+tag(0,b''))+tag(59,struct.pack('<H',INIT)+code+b'\0')

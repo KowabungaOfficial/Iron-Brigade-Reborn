@@ -31,6 +31,7 @@ struct Settings {
     int   shadowRes = 0;        // sun shadow maps: 0 the game's 1216 x 1216 per cascade, 1 twice as fine (2432 x 2432)
     float padSens = 8.5f;       // camera turn speed with a controller, on the game's Mouse Sensitivity scale (3 to 12)
     int   splitLayout = 0;      // split screen with two players: 0 one above the other, 1 side by side
+    int   taa = 0;              // temporal anti-aliasing (off by default)
 };
 extern Settings cfg;
 extern int   g_activeRate;       // rate actually patched in this run (30 = untouched)

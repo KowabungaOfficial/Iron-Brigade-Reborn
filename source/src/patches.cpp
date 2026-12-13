@@ -426,10 +426,11 @@ static void DiagPump() {
         else if (!strcmp(op, "offline")) { extern void SplitNetTestOffline(bool); int on = 1; sscanf(line, "%*s %d", &on); SplitNetTestOffline(on != 0); }
         else if (!strcmp(op, "cfg")) { char k[32] = ""; float v = 0; sscanf(line, "%*s %31s %f", k, &v); int i = (int)v;
             if (!strcmp(k, "grassreach")) cfg.grassReach = i; else if (!strcmp(k, "grass")) cfg.grass = v; else if (!strcmp(k, "bloom")) cfg.bloomStrength = v;
-            else if (!strcmp(k, "fog")) cfg.fog = i; else if (!strcmp(k, "shadowres")) cfg.shadowRes = i; else if (!strcmp(k, "ssaa")) cfg.ssaa = i;
+            else if (!strcmp(k, "fog")) cfg.fog = i; else if (!strcmp(k, "shadowres")) cfg.shadowRes = i; else if (!strcmp(k, "ssaa")) cfg.ssaa = i; else if (!strcmp(k, "taa")) cfg.taa = i;
             else if (!strcmp(k, "smoke")) cfg.smoke = i; else if (!strcmp(k, "grade")) cfg.colorGrade = i; else if (!strcmp(k, "dof")) cfg.dof = i;
             else if (!strcmp(k, "shadow")) cfg.shadowDistance = v; else if (!strcmp(k, "draw")) cfg.drawDistance = v; else if (!strcmp(k, "lod")) cfg.lodDistance = v;
             Log("cmd cfg %s = %g", k, v); }
+        else if (!strcmp(op, "frame")) { extern void OverlayTraceFrame(); OverlayTraceFrame(); }
         else if (!strcmp(op, "audio")) { extern void AudioSessionsLog(); AudioSessionsLog(); }
         else if (!strcmp(op, "grassdim")) { float k = 1; sscanf(line, "%*s %f", &k); cfg.grassBright = (int)(k * 100 + .5f); Log("cmd grass brightness %d%%", cfg.grassBright); }
         else if (!strcmp(op, "exit")) { Log("cmd exit"); TerminateProcess(GetCurrentProcess(), 0); }

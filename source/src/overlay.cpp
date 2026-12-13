@@ -2,6 +2,7 @@
 #include <d3d9.h>
 #include "imgui.h"
 #include "imgui_impl_dx9.h"
+#include "taa.h"
 
 typedef HRESULT (WINAPI *CreateDevice_t)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
 typedef HRESULT (WINAPI *Reset_t)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
@@ -272,6 +273,8 @@ static void DrawPanel() {
 
         ImGui::SeparatorText("Edges and textures");
         Native("FXAA", 0x15b, "Smooths jagged edges, slightly softens the image. Less needed at 4K.");
+        Check("TAA", &cfg.taa, "Temporal anti-aliasing: each frame is drawn a fraction of a pixel apart and blended with the frames before it, which smooths edges, shimmering grass and thin wires. Works together with FXAA and supersampling. Slightly softer in motion.");
+        if (cfg.taa && TaaFailed()) ImGui::TextColored(ImVec4(1, .8f, .3f, 1), "TAA needs Windows' shader compiler (d3dcompiler_47.dll), which was not found.");
         static const int afs[] = { 0, 2, 4, 8, 16 }; char ac[24]; snprintf(ac, sizeof ac, cfg.anisotropy ? "%dx" : "Game default", cfg.anisotropy);
         if (ImGui::BeginCombo("Anisotropic filtering", ac)) { for (int v : afs) { char t[24]; snprintf(t, sizeof t, v ? "%dx" : "Game default", v); if (ImGui::Selectable(t, v == cfg.anisotropy)) { cfg.anisotropy = v; s_dirty = true; } } ImGui::EndCombo(); }
         Tip("Keeps surfaces sharp when seen at an angle. Subtle in this game, and nearly free on any graphics card.");
@@ -349,8 +352,14 @@ static void PaceIdle() {
     while (now.QuadPart < next.QuadPart) { if (next.QuadPart - now.QuadPart > fq.QuadPart / 700) Sleep(1); else YieldProcessor(); QueryPerformanceCounter(&now); }
     next.QuadPart += period;
 }
+#ifdef DIAG
+static void TracePresent();
+#endif
 static HRESULT WINAPI Hook_Present(IDirect3DDevice9* d, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
     Reentry re(17); if (re.again) return ((Present_t)s_real[17])(d, a, b, w, r);
+#ifdef DIAG
+    TracePresent();
+#endif
 #ifdef BENCH
     if (b_statLeft > 0) { b_sumD += b_fd; b_sumP += b_fp; if (--b_statLeft == 0) Log("stats: %.0f draws, %.0f primitives per frame (%ld frames)", b_sumD / b_statN, b_sumP / b_statN, b_statN); }
     b_fd = 0; b_fp = 0; BenchAf(d);
@@ -379,6 +388,7 @@ static HRESULT WINAPI Hook_Present(IDirect3DDevice9* d, const RECT* a, const REC
         } else s_qn = 0;
         LeaveCriticalSection(&s_cs); bb->Release();
     }
+    TaaPresent(s_w, s_h);
     PaceIdle();
     return o_Present(d, a, b, w, r);
 }
@@ -388,7 +398,7 @@ static void LogMode(const char* what, const D3DPRESENT_PARAMETERS* p) {
 static HRESULT WINAPI Hook_Reset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* p) {
     Reentry re(16); if (re.again) return ((Reset_t)s_real[16])(d, p);
     DisplayBeforeReset(p, s_hwnd);
-    EnterCriticalSection(&s_cs); if (s_ui) ImGui_ImplDX9_InvalidateDeviceObjects(); HRESULT h = o_Reset(d, p); ResetSamplers(); LeaveCriticalSection(&s_cs);
+    EnterCriticalSection(&s_cs); if (s_ui) ImGui_ImplDX9_InvalidateDeviceObjects(); TaaDeviceLost(); HRESULT h = o_Reset(d, p); ResetSamplers(); LeaveCriticalSection(&s_cs);
     HookDevice(d);
     if (SUCCEEDED(h)) LogMode("Display mode", p); else Log("Display mode change failed: %08lx", (unsigned long)h);
     return h;
@@ -449,6 +459,106 @@ struct DimGrass { IDirect3DDevice9* d; bool on; DWORD a, s, t, f, sep = 0;
         if (sep) d->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, sep); } }
 };
 #define DIM DimGrass dim(d)
+// The register a shader keeps one of its named parameters in (its constant table), or -1. cls: 2 matrix stored by rows,
+// 3 by columns.
+int ShaderConst(const DWORD* t, const char* name, int* cls, int* count) {
+    if (!t || (t[0] & 0xff00) < 0x0200) return -1;
+    for (size_t i = 1; i < 4096 && t[i] != 0x0000ffff; ) { DWORD op = t[i] & 0xffff; if (op != 0xfffe) break;
+        size_t n = (t[i] >> 16) & 0x7fff; const uint8_t* c = (const uint8_t*)(t + i + 1);
+        if (n >= 8 && !memcmp(c, "CTAB", 4)) { const uint8_t* b = c + 4; size_t sz = n * 4 - 4;
+            uint32_t cnt = *(const uint32_t*)(b + 12), info = *(const uint32_t*)(b + 16);
+            for (uint32_t k = 0; k < cnt && info + k * 20 + 20 <= sz; k++) { const uint8_t* e = b + info + k * 20;
+                uint32_t no = *(const uint32_t*)e; if (no >= sz) continue;
+                if (strncmp((const char*)b + no, name, sz - no) || strlen(name) >= sz - no || b[no + strlen(name)]) continue;
+                uint32_t ti = *(const uint32_t*)(e + 12); if (cls) *cls = ti + 2 <= sz ? *(const uint16_t*)(b + ti) : 0;
+                if (count) *count = *(const uint16_t*)(e + 8);
+                return *(const uint16_t*)(e + 6); } }
+        i += 1 + n; }
+    return -1;
+}
+#ifdef DIAG
+// ------------------------------------------------------------ test builds: one frame, draw by draw ("frame" command)
+struct ShNames { void* p; char n[200]; int vp, vpc, wv, wvc; };
+static ShNames* s_sn; static int s_snN; static volatile LONG s_traceReq; static int s_trace; static FILE* s_tf; static FILE* s_sf; static int s_tdraw;
+static void KeepNames(const DWORD* t, void* sh, bool vs) {
+    if (!s_sn) s_sn = (ShNames*)calloc(40000, sizeof(ShNames));
+    if (!s_sn || s_snN >= 40000 || !t || (t[0] & 0xff00) < 0x0200) return; ShNames& o = s_sn[s_snN++]; o.p = sh; o.n[0] = 0; size_t used = 0;
+    for (size_t i = 1; i < 4096 && t[i] != 0x0000ffff; ) { DWORD op = t[i] & 0xffff; if (op != 0xfffe) break;
+        size_t n = (t[i] >> 16) & 0x7fff; const char* c = (const char*)(t + i + 1);
+        for (size_t k = 0; k + 3 < n * 4; k++) if (c[k] == 'g' && c[k + 1] == '_' && (k == 0 || c[k - 1] == 0)) {
+            size_t L = 0; while (k + L < n * 4 && c[k + L] > 32 && c[k + L] < 127) L++;
+            if (used + L + 2 < sizeof o.n) { memcpy(o.n + used, c + k + 2, L - 2); used += L - 2; o.n[used++] = ' '; o.n[used] = 0; } }
+        i += 1 + n; }
+    o.vp = o.wv = -1;
+    if (vs) { o.vp = ShaderConst(t, "g_mCamWorldToProject", &o.vpc, nullptr); o.wv = ShaderConst(t, "g_mViewToProject", &o.wvc, nullptr); }
+}
+static ShNames* NamesOf(void* sh) { for (int i = s_snN - 1; i >= 0; i--) if (s_sn[i].p == sh) return &s_sn[i]; return nullptr; }
+static ShNames* NamesFor(void* sh, bool vs) {     // shaders made while the hooks were out: read their code back
+    if (ShNames* n = NamesOf(sh)) return n; UINT sz = 0;
+    if (vs ? FAILED(((IDirect3DVertexShader9*)sh)->GetFunction(nullptr, &sz)) : FAILED(((IDirect3DPixelShader9*)sh)->GetFunction(nullptr, &sz))) return nullptr;
+    DWORD* b = (DWORD*)malloc(sz); if (!b) return nullptr;
+    if (SUCCEEDED(vs ? ((IDirect3DVertexShader9*)sh)->GetFunction(b, &sz) : ((IDirect3DPixelShader9*)sh)->GetFunction(b, &sz))) KeepNames(b, sh, vs);
+    free(b); return NamesOf(sh);
+}
+static void DumpCode(void* sh, bool vs, int id) {
+    if (!s_sf) return; UINT sz = 0;
+    if (vs ? FAILED(((IDirect3DVertexShader9*)sh)->GetFunction(nullptr, &sz)) : FAILED(((IDirect3DPixelShader9*)sh)->GetFunction(nullptr, &sz))) return;
+    DWORD* b = (DWORD*)malloc(sz); if (!b) return;
+    if (SUCCEEDED(vs ? ((IDirect3DVertexShader9*)sh)->GetFunction(b, &sz) : ((IDirect3DPixelShader9*)sh)->GetFunction(b, &sz))) { int h[3] = { vs ? 1 : 2, id, (int)sz }; fwrite(h, 4, 3, s_sf); fwrite(b, 1, sz, s_sf); }
+    free(b);
+}
+void OverlayTraceFrame() { InterlockedExchange(&s_traceReq, 1); }
+static void* s_seen[4096]; static int s_seenN;
+static int ShId(void* p) { for (int i = 0; i < s_seenN; i++) if (s_seen[i] == p) return i; if (s_seenN < 4096) s_seen[s_seenN++] = p; return -(s_seenN - 1) - 1; }
+static void SurfDesc(IDirect3DSurface9* r, char* o, size_t n) { if (!r) { snprintf(o, n, "-"); return; } D3DSURFACE_DESC d = {}; r->GetDesc(&d); snprintf(o, n, "%p %ux%u f%d", (void*)r, d.Width, d.Height, (int)d.Format); }
+static void TraceShader(void* p, const char* kind) {
+    int id = ShId(p); if (id >= 0) return; id = -id - 1; ShNames* n = NamesFor(p, kind[0] == 'V'); DumpCode(p, kind[0] == 'V', id);
+    fprintf(s_tf, "  %s%d = %p: %s", kind, id, p, n ? n->n : "?");
+    if (n && n->vp >= 0) fprintf(s_tf, " [CamWorldToProject c%d cls%d]", n->vp, n->vpc);
+    if (n && n->wv >= 0) fprintf(s_tf, " [ViewToProject c%d cls%d]", n->wv, n->wvc);
+    fputc('\n', s_tf);
+}
+static void TraceDraw(IDirect3DDevice9* d, const char* kind, UINT prims) {
+    if (!s_trace || !s_tf) return; if (s_tdraw++ > 20000) return;
+    IDirect3DVertexShader9* vs = nullptr; IDirect3DPixelShader9* ps = nullptr; d->GetVertexShader(&vs); d->GetPixelShader(&ps);
+    if (vs) { TraceShader(vs, "VS"); vs->Release(); } if (ps) { TraceShader(ps, "PS"); ps->Release(); }
+    IDirect3DSurface9 *rt = nullptr, *ds = nullptr; d->GetRenderTarget(0, &rt); d->GetDepthStencilSurface(&ds);
+    char a[96], b[96]; SurfDesc(rt, a, sizeof a); SurfDesc(ds, b, sizeof b); if (rt) rt->Release(); if (ds) ds->Release();
+    DWORD ab = 0, sb = 0, db = 0, z = 0, zw = 0, cw = 0; d->GetRenderState(D3DRS_ALPHABLENDENABLE, &ab); d->GetRenderState(D3DRS_SRCBLEND, &sb); d->GetRenderState(D3DRS_DESTBLEND, &db);
+    d->GetRenderState(D3DRS_ZENABLE, &z); d->GetRenderState(D3DRS_ZWRITEENABLE, &zw); d->GetRenderState(D3DRS_COLORWRITEENABLE, &cw);
+    D3DVIEWPORT9 v = {}; d->GetViewport(&v);
+    fprintf(s_tf, "%5d %s n%u VS%d PS%d rt[%s] ds[%s] vp%lu,%lu,%lux%lu blend%lu %lu/%lu z%lu/%lu cw%lx", s_tdraw, kind, prims, vs ? ShId(vs) : -1, ps ? ShId(ps) : -1, a, b,
+        v.X, v.Y, v.Width, v.Height, ab, sb, db, z, zw, cw);
+    for (DWORD i = 0; i < 16; i++) { IDirect3DBaseTexture9* t = nullptr; if (FAILED(d->GetTexture(i, &t)) || !t) continue;
+        if (t->GetType() == D3DRTYPE_TEXTURE) { D3DSURFACE_DESC td = {}; ((IDirect3DTexture9*)t)->GetLevelDesc(0, &td); fprintf(s_tf, " t%lu=%p %ux%u f%d%s", i, (void*)t, td.Width, td.Height, (int)td.Format, td.Usage & D3DUSAGE_RENDERTARGET ? "rt" : td.Usage & D3DUSAGE_DEPTHSTENCIL ? "ds" : ""); }
+        else fprintf(s_tf, " t%lu=%p type%d", i, (void*)t, (int)t->GetType());
+        t->Release(); }
+    ShNames* n = vs ? NamesOf(vs) : nullptr;
+    if (n && (n->vp >= 0 || n->wv >= 0)) { int r = n->vp >= 0 ? n->vp : n->wv; float m[16]; d->GetVertexShaderConstantF(r, m, 4);
+        fprintf(s_tf, " M[c%d]=", r); for (int i = 0; i < 16; i++) fprintf(s_tf, "%g%c", m[i], i == 15 ? ' ' : ','); }
+    fputc('\n', s_tf);
+}
+#define TRACE(k, n) TraceDraw(d, k, n)
+typedef HRESULT (WINAPI *SRT_t)(IDirect3DDevice9*, DWORD, IDirect3DSurface9*); static SRT_t o_SRT;
+typedef HRESULT (WINAPI *SR_t)(IDirect3DDevice9*, IDirect3DSurface9*, const RECT*, IDirect3DSurface9*, const RECT*, D3DTEXTUREFILTERTYPE); static SR_t o_SR;
+typedef HRESULT (WINAPI *CL_t)(IDirect3DDevice9*, DWORD, const D3DRECT*, DWORD, D3DCOLOR, float, DWORD); static CL_t o_CL;
+static HRESULT WINAPI Hook_SRT(IDirect3DDevice9* d, DWORD i, IDirect3DSurface9* r) {
+    Reentry re(37); if (re.again) return ((SRT_t)s_real[37])(d, i, r);
+    if (s_trace && s_tf) { char a[96]; SurfDesc(r, a, sizeof a); fprintf(s_tf, "      SetRenderTarget %lu [%s]\n", i, a); } return o_SRT(d, i, r); }
+static HRESULT WINAPI Hook_SR(IDirect3DDevice9* d, IDirect3DSurface9* a, const RECT* ra, IDirect3DSurface9* b, const RECT* rb, D3DTEXTUREFILTERTYPE f) {
+    Reentry re(34); if (re.again) return ((SR_t)s_real[34])(d, a, ra, b, rb, f);
+    if (s_trace && s_tf) { char x[96], y[96]; SurfDesc(a, x, sizeof x); SurfDesc(b, y, sizeof y); fprintf(s_tf, "      StretchRect [%s] -> [%s] filter %d\n", x, y, (int)f); } return o_SR(d, a, ra, b, rb, f); }
+static HRESULT WINAPI Hook_CL(IDirect3DDevice9* d, DWORD n, const D3DRECT* r, DWORD fl, D3DCOLOR c, float z, DWORD st) {
+    Reentry re(43); if (re.again) return ((CL_t)s_real[43])(d, n, r, fl, c, z, st);
+    if (s_trace && s_tf) fprintf(s_tf, "      Clear flags %lx color %08lx z %g\n", fl, (unsigned long)c, z); return o_CL(d, n, r, fl, c, z, st); }
+static void TracePresent() {
+    if (s_trace) { s_trace = 0; if (s_tf) { fprintf(s_tf, "Present\n"); fclose(s_tf); s_tf = nullptr; } if (s_sf) { fclose(s_sf); s_sf = nullptr; } Log("test: frame traced, %d draws", s_tdraw); }
+    if (InterlockedExchange(&s_traceReq, 0)) { char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\IronBrigadeFrame.txt", ModDir()); s_tf = fopen(p, "w");
+        snprintf(p, sizeof p, "%s\\IronBrigadeShaders.bin", ModDir()); s_sf = fopen(p, "wb"); s_trace = 1; s_tdraw = 0; s_seenN = 0; }
+}
+#else
+#define TRACE(k, n) ((void)0)
+#endif
 #ifdef DIAG
 static void LogNames(const DWORD* t, const char* what, void* sh) {   // test builds: every new parameter name, once
     static char seen[24000]; static size_t used; static int shown;
@@ -462,39 +572,55 @@ static void LogNames(const DWORD* t, const char* what, void* sh) {   // test bui
         i += 1 + n; }
 }
 #endif
+typedef HRESULT (WINAPI *SDS_t)(IDirect3DDevice9*, IDirect3DSurface9*); static SDS_t o_SDS;
+static HRESULT WINAPI Hook_SDS(IDirect3DDevice9* d, IDirect3DSurface9* r) {
+    Reentry re(39); if (re.again) return ((SDS_t)s_real[39])(d, r);
+#ifdef DIAG
+    if (s_trace && s_tf) { char a[96]; SurfDesc(r, a, sizeof a); fprintf(s_tf, "      SetDepthStencil [%s]\n", a); }
+#endif
+    TaaSetDS(r); return o_SDS(d, r); }
 static HRESULT WINAPI Hook_SetPS(IDirect3DDevice9* d, IDirect3DPixelShader9* p) {
     Reentry re(107); if (re.again) return ((SetPS_t)s_real[107])(d, p);
-    if (p != s_curPS) { s_curPS = p; s_curIsPart = p && IsParticle(p); } return o_SetPS(d, p); }
+    if (p != s_curPS) { s_curPS = p; s_curIsPart = p && IsParticle(p); } TaaSetPS(p); return o_SetPS(d, p); }
 static HRESULT WINAPI Hook_SetVS(IDirect3DDevice9* d, IDirect3DVertexShader9* v) {
     Reentry re(92); if (re.again) return ((SetVS_t)s_real[92])(d, v);
-    if (v != s_curVS) { s_curVS = v; s_curGrass = v && IsGrassVS(v); } return o_SetVS(d, v); }
+    if (v != s_curVS) { s_curVS = v; s_curGrass = v && IsGrassVS(v); } TaaSetVS(v); return o_SetVS(d, v); }
+// The TAA pass sets shaders of its own and puts the game's back without passing through the hooks above: read them.
+static void SyncShaders(IDirect3DDevice9* d) {
+    IDirect3DVertexShader9* v = nullptr; IDirect3DPixelShader9* p = nullptr; d->GetVertexShader(&v); d->GetPixelShader(&p);
+    s_curVS = v; s_curGrass = v && IsGrassVS(v); TaaSetVS(v); s_curPS = p; s_curIsPart = p && IsParticle(p); TaaSetPS(p);
+    if (v) v->Release(); if (p) p->Release(); InterlockedExchange(&s_resync, 1);
+}
+#define TAA TaaDraw taa(d); if (taa.resolved) SyncShaders(d)
 static HRESULT WINAPI Hook_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) {
     Reentry re(81); if (re.again) return ((DrawP_t)s_real[81])(d, t, a, b);
-    if (SkipSmoke(d)) return D3D_OK; DIM; return o_DrawP(d, t, a, b); }
+    if (SkipSmoke(d)) return D3D_OK; DIM; TAA; TRACE("DP", b); return o_DrawP(d, t, a, b); }
 static HRESULT WINAPI Hook_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) {
     Reentry re(82); if (re.again) return ((DrawIP_t)s_real[82])(d, t, a, b, c, e, f);
-    if (SkipSmoke(d)) return D3D_OK; DIM; return o_DrawIP(d, t, a, b, c, e, f); }
+    if (SkipSmoke(d)) return D3D_OK; DIM; TAA; TRACE("DIP", f); return o_DrawIP(d, t, a, b, c, e, f); }
 static HRESULT WINAPI Hook_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) {
     Reentry re(83); if (re.again) return ((DrawPUP_t)s_real[83])(d, t, a, b, c);
-    if (SkipSmoke(d)) return D3D_OK; DIM; return o_DrawPUP(d, t, a, b, c); }
+    if (SkipSmoke(d)) return D3D_OK; DIM; TAA; TRACE("DPUP", c); return o_DrawPUP(d, t, a, b, c); }
 static HRESULT WINAPI Hook_DrawIPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b, UINT c, const void* e, D3DFORMAT f, const void* g, UINT h) {
     Reentry re(84); if (re.again) return ((DrawIPUP_t)s_real[84])(d, t, a, b, c, e, f, g, h);
-    if (SkipSmoke(d)) return D3D_OK; DIM; return o_DrawIPUP(d, t, a, b, c, e, f, g, h); }
+    if (SkipSmoke(d)) return D3D_OK; DIM; TAA; TRACE("DIPUP", c); return o_DrawIPUP(d, t, a, b, c, e, f, g, h); }
 
 static HRESULT WINAPI Hook_CreateVS(IDirect3DDevice9* d, const DWORD* f, void** out) {
     Reentry re(91); if (re.again) return ((CreateShader_t)s_real[91])(d, f, out);
     void* tmp; const void* c = ShadowResShader(f, tmp); HRESULT h = o_CreateVS(d, (const DWORD*)c, out); free(tmp);
     if (SUCCEEDED(h) && out && *out && s_grassN < 256 && Names(f, "g_vInstanceParams") && Names(f, "g_vTerrainInfluence")) s_grassVS[s_grassN++] = *out;
+    if (SUCCEEDED(h) && out && *out) TaaShaderCreated(f, *out, true);
 #ifdef DIAG
-    if (SUCCEEDED(h) && out && *out) LogNames(f, "VS", *out);
+    if (SUCCEEDED(h) && out && *out) { LogNames(f, "VS", *out); KeepNames(f, *out, true); }
 #endif
     return h; }
 static HRESULT WINAPI Hook_CreatePS(IDirect3DDevice9* d, const DWORD* f, void** out) {
     Reentry re(106); if (re.again) return ((CreateShader_t)s_real[106])(d, f, out);
     void* tmp; const void* c = ShadowResShader(f, tmp); HRESULT h = o_CreatePS(d, (const DWORD*)c, out); free(tmp);
     if (SUCCEEDED(h) && out && *out && s_partN < 2048 && NamesParticle(f)) s_partPS[s_partN++] = *out;
+    if (SUCCEEDED(h) && out && *out) TaaShaderCreated(f, *out, false);
 #ifdef DIAG
-    if (SUCCEEDED(h) && out && *out) LogNames(f, "PS", *out);
+    if (SUCCEEDED(h) && out && *out) { LogNames(f, "PS", *out); KeepNames(f, *out, false); }
 #endif
     return h; }
 static void HookDevice(IDirect3DDevice9* d) {
@@ -503,7 +629,12 @@ static void HookDevice(IDirect3DDevice9* d) {
                        { 65, (void*)Hook_SetTexture, (void**)&o_SetTexture }, { 69, (void*)Hook_SetSamplerState, (void**)&o_SetSamplerState },
                        { 91, (void*)Hook_CreateVS, (void**)&o_CreateVS }, { 106, (void*)Hook_CreatePS, (void**)&o_CreatePS },
                        { 107, (void*)Hook_SetPS, (void**)&o_SetPS }, { 92, (void*)Hook_SetVS, (void**)&o_SetVS }, { 81, (void*)Hook_DrawP, (void**)&o_DrawP }, { 82, (void*)Hook_DrawIP, (void**)&o_DrawIP },
-                       { 83, (void*)Hook_DrawPUP, (void**)&o_DrawPUP }, { 84, (void*)Hook_DrawIPUP, (void**)&o_DrawIPUP } };
+                       { 83, (void*)Hook_DrawPUP, (void**)&o_DrawPUP }, { 84, (void*)Hook_DrawIPUP, (void**)&o_DrawIPUP }
+                       , { 39, (void*)Hook_SDS, (void**)&o_SDS }
+#ifdef DIAG
+                       , { 37, (void*)Hook_SRT, (void**)&o_SRT }, { 34, (void*)Hook_SR, (void**)&o_SR }, { 43, (void*)Hook_CL, (void**)&o_CL }
+#endif
+                       };
     void** v = *(void***)d; bool again = false;
 #ifdef DIAG
     if (g23 && v[23] != (void*)D23) { WritePtr(&v[23], (void*)D23); WritePtr(&v[28], (void*)D28); WritePtr(&v[29], (void*)D29); }

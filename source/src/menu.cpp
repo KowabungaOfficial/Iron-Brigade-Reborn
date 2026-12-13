@@ -37,6 +37,7 @@ static float GetValue(int id) {
     case 17: return cfg.ssaa >= 4 ? 2.0f : cfg.ssaa >= 2 ? 1.0f : 0.0f;
     case 18: return DisplayBorderless() ? 1.0f : 0.0f;
     case 19: return cfg.padSens;
+    case 23: return (float)cfg.grassBright;  case 24: return (float)cfg.taa;
     case 30: return cfg.frameRate != g_activeRate ? 1.0f : 0.0f;
     case 50: return SplitRunning() ? 1.0f : 0.0f;
     } return 0;
@@ -61,6 +62,7 @@ static void SetValue(int id, float v) {
     case 17: if (i >= 0 && i <= 2) cfg.ssaa = i == 2 ? 4 : i == 1 ? 2 : 1; break;
     case 18: DisplaySetBorderless(b); break;
     case 19: cfg.padSens = Clamp(v, 3, 12); break;
+    case 23: cfg.grassBright = (int)Clamp(v + 0.5f, 20, 100); break;   case 24: cfg.taa = b; break;
     case 40: ApplyPreset(i); SaveSettings(); break;
     case 41: SaveSettings(); break;
     case 50: SplitMenuPressed(); break;
