@@ -150,6 +150,42 @@ NAKED Stub_WeaponReady() { __asm__(                  // ecx = weapon, answer in 
     "movups xmm4, [esp+64]\n movups xmm5, [esp+80]\n movups xmm6, [esp+96]\n movups xmm7, [esp+112]\n"
     "add esp, 128\n pop edx\n pop ecx\n ret\n"); }
 
+// ---------------------------------------------------------------- scripted camera moves
+// Scripted camera moves (the pan after picking a pilot, mission intros) play a recorded camera track. The game turns the
+// time into a whole frame of that track (time x 30, rounded down) and poses the camera there. At 30 updates a second
+// that was a new frame every update; at 120 four updates in a row land on the same frame, so the camera stands still
+// for four frames and then jumps. The track itself can be posed at any time, so pose it at the exact time instead.
+// September build only (addresses below are that build's; the May build is left as it was).
+extern "C" { uintptr_t t_camEval; }
+extern "C" float __cdecl CamTrackTime(uint8_t* wrapper, uint8_t* ctrl, int frame) {
+    uint8_t* track = *(uint8_t**)(wrapper + 8);
+    int n = ((int(__thiscall*)(void*))(*(void***)track)[8])(track);         // frames in the track
+    if (n <= 1) return 0.0f;
+    float exact = (float)frame;
+    float f = *(float*)(ctrl + 0x1248) * 29.999998f + 0.005f;              // the game's own frame number, unrounded
+    float frac = f - (float)(frame - *(int*)(ctrl + 0x1300));               // +1300: the frame the move starts at
+    if (frac > 0.0f && frac < 1.0f && frame < n - 1) { exact += frac; if (exact > (float)(n - 1)) exact = (float)(n - 1); }
+    return exact / (float)(n - 1) * *(float*)(track + 0xc);                 // +c: track length in seconds
+}
+// Replaces "call PoseAtFrame": eax = pose out, esi = track, ebx = camera controller, [esp+4] = whole frame.
+NAKED Stub_CamTrack() { __asm__(
+    "push edi\n mov edi, eax\n"
+    "push dword ptr [esp+8]\n push ebx\n push esi\n call _CamTrackTime\n add esp, 12\n"
+    "sub esp, 4\n fstp dword ptr [esp]\n push esi\n call dword ptr [_t_camEval]\n"
+    "mov eax, dword ptr [esp+8]\n mov dword ptr [edi], eax\n pop edi\n ret 4\n"); }
+static void PatchCameraTracks() {
+    if (g_build != 9) return;
+    uint8_t* at = (uint8_t*)(0x7bd0f5 + g_delta);
+    static const uint8_t before[] = { 0x57, 0x8d, 0x44, 0x24, 0x44 }, rate[] = { 0xd8, 0x0d, 0x5c, 0xed, 0xc1, 0x00 };
+    bool ok = !memcmp(at - 5, before, 5) && at[0] == 0xe8 && (uintptr_t)(at + 5) + *(int32_t*)(at + 1) == 0x7c0180 + g_delta &&
+              !memcmp((uint8_t*)(0x7bd0a6 + g_delta), rate, 2) && *(uint32_t*)(0x7bd0a8 + g_delta) == 0xc1ed5c + g_delta &&
+              *(uint32_t*)(0x7bd0dc + g_delta) == 0x1300 && *(uint32_t*)(0x7bd07f + g_delta) == 0x1248;
+    if (!ok) { Log("Scripted camera moves left as they were (code does not match)"); return; }
+    t_camEval = 0x7c0040 + g_delta;
+    uint8_t b[5] = { 0xe8 }; *(int32_t*)(b + 1) = (int32_t)((uintptr_t)Stub_CamTrack - ((uintptr_t)at + 5)); Poke((uintptr_t)at, b, 5);
+    Log("Scripted camera moves follow every update");
+}
+
 // ---------------------------------------------------------------- FOV
 float HorizontalToVertical(float h, float a) { return (float)(2.0 * atan(tan(h * M_PI / 360.0) / a) * 180.0 / M_PI); }
 float VerticalToHorizontal(float v, float a) { return (float)(2.0 * atan(tan(v * M_PI / 360.0) * a) * 180.0 / M_PI); }
@@ -241,8 +277,40 @@ extern "C" void __cdecl ApplyFrameOverrides(uint8_t*, uint8_t* f) {
     // further while the cascade around the player keeps its full sharpness.
     if (s_cascadeEnd) { float end = s_cascadeEnd * cfg.shadowDistance; if (*s_pCascadeEnd != end) *s_pCascadeEnd = end; }
 }
+// ---------------------------------------------------------------- one game update in every frame
+// The world runs several clocks off the same frame time. The game clock (list[0]) stops while the game is paused or
+// loading; a second one (list[2]) never stops, so the pause screen keeps moving. A frame is drawn whenever either of
+// them has ticked. Both start out in step, so each frame carries exactly one game update. But a pause or a load lets
+// the second clock run on alone, and from then on the two tick at different moments: the game also draws a frame for
+// each of the second clock's ticks, with nothing new in the world, and moving things stutter (120 updates spread over
+// 140 to 240 frames a second, unevenly). While the game clock runs at the same speed as the second one, keep the second
+// one's next tick where the game clock's is. Only its timing moves, never the game's.
+static inline uint32_t& U32(uint8_t* p, int o) { return *(uint32_t*)(p + o); }
+static void KeepClocksInStep() {
+    static uint8_t* lastC0; static uint32_t lastAcc, lastTicks, fixes; static DWORD lastLog;
+    uint8_t* m = g_pWorldMgr ? *(uint8_t**)g_pWorldMgr : nullptr;
+    uint8_t** list = m && U32(m, 0x54) == 1 && U32(m, 8) >> 6 >= 3 ? *(uint8_t***)(m + 0x10) : nullptr;
+    uint8_t *c0 = list ? list[0] : nullptr, *c2 = list ? list[2] : nullptr;
+    if (!c0 || !c2 || c0 == c2) { lastC0 = nullptr; return; }
+    static bool told; if (!told) { told = true;
+        Log("World clocks: game %06x %.5f s x%.2f, steady %06x %.5f s x%.2f", (unsigned)(*(uintptr_t*)c0 - g_delta), *(float*)(c0 + 0xa50), *(float*)(c0 + 0xa58),
+            (unsigned)(*(uintptr_t*)c2 - g_delta), *(float*)(c2 + 0xa50), *(float*)(c2 + 0xa58)); }
+    if (g_build == 9) {                                      // both must be one of the game's two clock types
+        uintptr_t a = 0xbf4ba4 + g_delta, b = 0xc0ed04 + g_delta, v0 = *(uintptr_t*)c0, v2 = *(uintptr_t*)c2;
+        if ((v0 != a && v0 != b) || (v2 != a && v2 != b)) { lastC0 = nullptr; return; }
+    }
+    uint32_t acc = U32(c0, 0xa5c), ticks = U32(c0, 0xa3c);   // +a5c time owed to the next tick, +a3c ticks so far
+    bool running = c0 == lastC0 && (acc != lastAcc || ticks != lastTicks);
+    lastC0 = c0; lastAcc = acc; lastTicks = ticks;
+    if (!running) return;                                    // paused: the second clock keeps the pause screen going
+    if (U32(c2, 0xa50) != U32(c0, 0xa50) || U32(c2, 0xa58) != U32(c0, 0xa58)) return;   // +a50 period, +a58 speed
+    if (U32(c2, 0xa5c) == acc) return;
+    U32(c2, 0xa5c) = acc; fixes++;
+    DWORD now = GetTickCount();
+    if (!lastLog || now - lastLog > 10000) { lastLog = now; Log("Clocks put back in step after a pause or load: one game update per frame again (%u so far)", fixes); }
+}
 extern "C" void __cdecl MainThreadPump() {
-    OverlayKeepHooks(); PadPump(); DisplayPump();
+    KeepClocksInStep(); OverlayKeepHooks(); PadPump(); DisplayPump();
 #ifdef BENCH
     BenchPump();
 #endif
@@ -336,7 +404,7 @@ bool ApplyPatches(HMODULE exe) {
     if (cfg.frameRate == 30) PutJmp(0x4abce0, (void*)Stub_WeaponReady);
 #endif
     if (cfg.frameRate == 30) Log("Frame rate left at the original 30");
-    else if (g_gfxPatched && PatchSim(cfg.frameRate)) { g_simPatched = true; g_activeRate = cfg.frameRate; Log("Simulation and rendering set to %d Hz", g_activeRate); }
+    else if (g_gfxPatched && PatchSim(cfg.frameRate)) { g_simPatched = true; g_activeRate = cfg.frameRate; Log("Simulation and rendering set to %d Hz", g_activeRate); PatchCameraTracks(); }
     else if (!g_status[0]) snprintf(g_status, sizeof g_status, "Frame rate left at 30: %s", g_why);
     return g_gfxPatched;
 }
