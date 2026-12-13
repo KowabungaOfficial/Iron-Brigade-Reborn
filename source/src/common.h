@@ -88,6 +88,7 @@ int  DisplaySsaaLive();          // supersampling factor in use
 struct IUnknown;
 IUnknown* WINAPI Hook_Direct3DCreate9(UINT sdk);
 bool OverlayOpen();
+void OverlayKeepHooks();           // put the Direct3D hooks back if Windows took them out
 bool WritePtr(void** slot, void* value);
 extern float g_fps, g_tps;
 

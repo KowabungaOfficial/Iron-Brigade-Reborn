@@ -243,7 +243,7 @@ extern "C" void __cdecl ApplyFrameOverrides(uint8_t*, uint8_t* f) {
     if (s_cascadeEnd) { float end = s_cascadeEnd * cfg.shadowDistance; if (*s_pCascadeEnd != end) *s_pCascadeEnd = end; }
 }
 extern "C" void __cdecl MainThreadPump() {
-    PadPump(); DisplayPump();
+    OverlayKeepHooks(); PadPump(); DisplayPump();
 #ifdef BENCH
     BenchPump();
 #endif
