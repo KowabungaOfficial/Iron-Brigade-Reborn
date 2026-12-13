@@ -17,7 +17,7 @@ template<int N> static int IndexOf(const int (&a)[N], int v) { int b = 0; for (i
 void ApplyPreset(int n) {
     Settings d;
     if (n == 1) { cfg.dof = cfg.vignette = 0; return; }
-    if (n == 3) { cfg.drawDistance = 2; cfg.lodDistance = 2; cfg.shadowDistance = 2; cfg.grass = 1; cfg.anisotropy = 16; return; }
+    if (n == 3) { cfg.drawDistance = 2; cfg.lodDistance = 2; cfg.shadowDistance = 2; cfg.grass = 4; cfg.anisotropy = 16; return; }
     if (n != 4) d.padSens = cfg.padSens;           // presets leave the controller alone; Restore Defaults resets it
     d.frameRate = cfg.frameRate; d.menuKey = cfg.menuKey; d.showFps = cfg.showFps; d.morePads = cfg.morePads; d.buttonIcons = cfg.buttonIcons; d.borderless = cfg.borderless;
     if (n == 2) { d.dof = d.vignette = 1; d.anisotropy = 0; }
@@ -51,7 +51,7 @@ static void SetValue(int id, float v) {
     case 9: if (i >= 0 && i < 5) cfg.anisotropy = kAniso[i]; break;
     case 10: cfg.bloomStrength = Clamp(v / 100, 0, 2); break;  case 11: cfg.shadowDistance = Clamp(v / 100, .5f, 3); break;
     case 12: cfg.drawDistance = Clamp(v / 100, .5f, 4); break; case 13: cfg.lodDistance = Clamp(v / 100, .5f, 4); break;
-    case 14: cfg.grass = Clamp(v / 100, 0, 1); break;          case 15: cfg.morePads = b; break;
+    case 14: cfg.grass = Clamp(v / 100, 0, 4); break;          case 15: cfg.morePads = b; break;
     case 16: if (i >= 0 && i <= 2) cfg.buttonIcons = i; break;
     case 17: if (i >= 0 && i <= 2) cfg.ssaa = i == 2 ? 4 : i == 1 ? 2 : 1; break;
     case 18: DisplaySetBorderless(b); break;

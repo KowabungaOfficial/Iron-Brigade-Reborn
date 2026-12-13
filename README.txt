@@ -1,4 +1,4 @@
-IRON BRIGADE REBORN 3.3.4
+IRON BRIGADE REBORN 3.3.5
 =========================
 
 INSTALL
@@ -49,7 +49,9 @@ THE SLIDERS (100 = the game's original)
 - Object detail: higher keeps full-detail models and materials further away.
 - Shadow distance: higher makes the sun cast shadows further away. Shadows
   near you stay exactly as sharp as before.
-- Grass: 0 turns grass off, 100 is the original amount.
+- Grass: 0 turns grass off, 100 is the original amount and distance.
+  Above 100 grass reaches further; at 400 all grass is drawn out to 176
+  units around you, the edge of the area the game keeps grass in.
 - Bloom: 0 is no glow, 200 is twice the original.
 These scale the game's own settings for each level, so the game's changes
 during missions and cutscenes still happen.

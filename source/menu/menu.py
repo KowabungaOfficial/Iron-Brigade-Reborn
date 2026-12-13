@@ -96,7 +96,7 @@ def gpFill():
     this.gpSlider(b.r0, 12, "DRAW DISTANCE", 50, 400)
     this.gpSlider(b.r1, 13, "OBJECT DETAIL", 50, 400)
     this.gpSlider(b.r2, 11, "SHADOW DISTANCE", 50, 300)
-    this.gpSlider(b.r3, 14, "GRASS", 0, 100)
+    this.gpSlider(b.r3, 14, "GRASS", 0, 400)
     this.gpToggle(b.r4, 6, "COLOR GRADING")
     this.gpToggle(b.r5, 7, "FOG")
     this.gpChoice(b.r6, 16, "BUTTON ICONS", ["AUTOMATIC", "XBOX", "PLAYSTATION"])
