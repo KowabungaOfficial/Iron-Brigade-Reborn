@@ -241,8 +241,40 @@ extern "C" void __cdecl ApplyFrameOverrides(uint8_t*, uint8_t* f) {
     // further while the cascade around the player keeps its full sharpness.
     if (s_cascadeEnd) { float end = s_cascadeEnd * cfg.shadowDistance; if (*s_pCascadeEnd != end) *s_pCascadeEnd = end; }
 }
+// ---------------------------------------------------------------- one game update in every frame
+// The world runs several clocks off the same frame time. The game clock (list[0]) stops while the game is paused or
+// loading; a second one (list[2]) never stops, so the pause screen keeps moving. A frame is drawn whenever either of
+// them has ticked. Both start out in step, so each frame carries exactly one game update. But a pause or a load lets
+// the second clock run on alone, and from then on the two tick at different moments: the game also draws a frame for
+// each of the second clock's ticks, with nothing new in the world, and moving things stutter (120 updates spread over
+// 140 to 240 frames a second, unevenly). While the game clock runs at the same speed as the second one, keep the second
+// one's next tick where the game clock's is. Only its timing moves, never the game's.
+static inline uint32_t& U32(uint8_t* p, int o) { return *(uint32_t*)(p + o); }
+static void KeepClocksInStep() {
+    static uint8_t* lastC0; static uint32_t lastAcc, lastTicks, fixes; static DWORD lastLog;
+    uint8_t* m = g_pWorldMgr ? *(uint8_t**)g_pWorldMgr : nullptr;
+    uint8_t** list = m && U32(m, 0x54) == 1 && U32(m, 8) >> 6 >= 3 ? *(uint8_t***)(m + 0x10) : nullptr;
+    uint8_t *c0 = list ? list[0] : nullptr, *c2 = list ? list[2] : nullptr;
+    if (!c0 || !c2 || c0 == c2) { lastC0 = nullptr; return; }
+    static bool told; if (!told) { told = true;
+        Log("World clocks: game %06x %.5f s x%.2f, steady %06x %.5f s x%.2f", (unsigned)(*(uintptr_t*)c0 - g_delta), *(float*)(c0 + 0xa50), *(float*)(c0 + 0xa58),
+            (unsigned)(*(uintptr_t*)c2 - g_delta), *(float*)(c2 + 0xa50), *(float*)(c2 + 0xa58)); }
+    if (g_build == 9) {                                      // both must be one of the game's two clock types
+        uintptr_t a = 0xbf4ba4 + g_delta, b = 0xc0ed04 + g_delta, v0 = *(uintptr_t*)c0, v2 = *(uintptr_t*)c2;
+        if ((v0 != a && v0 != b) || (v2 != a && v2 != b)) { lastC0 = nullptr; return; }
+    }
+    uint32_t acc = U32(c0, 0xa5c), ticks = U32(c0, 0xa3c);   // +a5c time owed to the next tick, +a3c ticks so far
+    bool running = c0 == lastC0 && (acc != lastAcc || ticks != lastTicks);
+    lastC0 = c0; lastAcc = acc; lastTicks = ticks;
+    if (!running) return;                                    // paused: the second clock keeps the pause screen going
+    if (U32(c2, 0xa50) != U32(c0, 0xa50) || U32(c2, 0xa58) != U32(c0, 0xa58)) return;   // +a50 period, +a58 speed
+    if (U32(c2, 0xa5c) == acc) return;
+    U32(c2, 0xa5c) = acc; fixes++;
+    DWORD now = GetTickCount();
+    if (!lastLog || now - lastLog > 10000) { lastLog = now; Log("Clocks put back in step after a pause or load: one game update per frame again (%u so far)", fixes); }
+}
 extern "C" void __cdecl MainThreadPump() {
-    OverlayKeepHooks(); PadPump(); DisplayPump();
+    KeepClocksInStep(); OverlayKeepHooks(); PadPump(); DisplayPump();
 #ifdef BENCH
     BenchPump();
 #endif
