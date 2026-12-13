@@ -258,6 +258,7 @@ void SplitJoinDraw(float w, float h) {
         text(26 * u, ImVec2(cx, h * .8f), kGold, "START or SPACE: end split screen        B or ESC: keep playing", .5f);
         ImGui::End(); return;
     }
+    text(24 * u, ImVec2(cx, top + 78 * u), kText, "Finish the tutorial before playing split screen: the game only allows co-op after it.", .5f);
     float cw = 330 * u, ch = 260 * u, gap = 30 * u, x0 = cx - (4 * cw + 3 * gap) * .5f, y0 = top + 120 * u;
     for (int p = 1; p <= 4; p++) {
         ImVec2 a(x0 + (p - 1) * (cw + gap), y0), b(a.x + cw, a.y + ch); bool on = p <= s_nSeats;
