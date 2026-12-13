@@ -25,6 +25,7 @@ struct Settings {
     int   ssaa = 1;             // supersampling: 1 off, 2 (twice as wide), 4 (twice as wide and high)
     int   borderless = 0;       // the game's windowed mode without a frame, covering the screen
     int   menuKey = VK_F10;
+    int   grassReach = 0;       // 0 each kind of grass at its own distance, 1 to 176 units, 2 to 336, 3 to 496
     float padSens = 8.5f;       // camera turn speed with a controller, on the game's Mouse Sensitivity scale (3 to 12)
 };
 extern Settings cfg;

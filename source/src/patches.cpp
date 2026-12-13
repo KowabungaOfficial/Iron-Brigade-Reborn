@@ -1,4 +1,5 @@
 #include "common.h"
+#include <initializer_list>
 #include <string.h>
 
 #include "addr_sept.h"
@@ -386,13 +387,109 @@ static void BenchPump() {
     }
 }
 #endif
+// ---------------------------------------------------------------- bigger grass grid (September build)
+// The ground's grass is baked for every 32-unit tile of a level, but the game only keeps an 11 x 11 grid of those tiles
+// around the camera (a manager object of 0x4f78 bytes: 121 slots of 0xa4 at +0xc, a 121-entry slot map at +0x4d90, a
+// flag at +0x4f74, plus a 121-entry scratch array at 0xd7ee90). That grid is what stops grass at 176 units. Every use of
+// its size is rewritten here for a kGrid x kGrid grid, so grass can reach (kGrid / 2) tiles + 16 units. Sites whose
+// instruction would grow go through small jumps out to code written at start-up.
+static const int kGrid = 31;
+static float r_grassEdgeUnits = 176.0f;
+static uint8_t* r_tramp; static size_t r_trampUsed;
+static uint8_t* TrampAlloc(size_t n) { if (!r_tramp) r_tramp = (uint8_t*)VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    if (!r_tramp || r_trampUsed + n > 4096) return nullptr; uint8_t* p = r_tramp + r_trampUsed; r_trampUsed += n; return p; }
+static void Rel32(uint8_t* at, uintptr_t to) { *(int32_t*)at = (int32_t)(to - ((uintptr_t)at + 4)); }
+struct GridSite { uint32_t at; uint8_t n; uint8_t b[8]; };
+static const GridSite kGridSites[] = {
+    { 0x62598b, 5, { 0x68,0x78,0x4f,0x00,0x00 } },            // push 0x4f78 (manager size)
+    { 0x6259b3, 6, { 0x8d,0x8e,0x90,0x4d,0x00,0x00 } },       // lea ecx,[esi+0x4d90]
+    { 0x6259c6, 5, { 0x83,0xf8,0x79,0x72,0xf5 } },            // cmp eax,121 / jb
+    { 0x6259f2, 7, { 0x6a,0x79,0x68,0xa4,0x00,0x00,0x00 } },  // push 121 / push 0xa4
+    { 0x625a16, 7, { 0xc6,0x86,0x74,0x4f,0x00,0x00,0x00 } },
+    { 0x64fd88, 6, { 0x81,0xc7,0x90,0x4d,0x00,0x00 } },
+    { 0x64fd8e, 5, { 0xbd,0x78,0x00,0x00,0x00 } },            // mov ebp,120
+    { 0x64fde2, 6, { 0x88,0x88,0x74,0x4f,0x00,0x00 } },
+    { 0x64fde8, 8, { 0x05,0x84,0x00,0x00,0x00,0x8d,0x51,0x79 } },  // add eax,0x84 / lea edx,[ecx+121]
+    { 0x64fe25, 5, { 0xbe,0x79,0x00,0x00,0x00 } },
+    { 0x64fe5f, 6, { 0x88,0x9f,0x74,0x4f,0x00,0x00 } },
+    { 0x64fe6b, 6, { 0x8d,0x4e,0x79,0x8d,0x56,0xf0 } },       // lea ecx,[esi+121] / lea edx,[esi-0x10]
+    { 0x64fe91, 6, { 0x8d,0x8f,0x90,0x4d,0x00,0x00 } },
+    { 0x64fe9e, 5, { 0x83,0xf8,0x79,0x72,0xf5 } },
+    { 0x64fec1, 7, { 0x80,0xbf,0x74,0x4f,0x00,0x00,0x00 } },
+    { 0x64fed4, 6, { 0x8b,0x87,0x80,0x4e,0x00,0x00 } },       // the centre slot
+    { 0x650004, 6, { 0x8d,0x8f,0x90,0x4d,0x00,0x00 } },
+    { 0x650016, 5, { 0x83,0xf8,0x79,0x72,0xf5 } },
+    { 0x650049, 7, { 0xc6,0x87,0x74,0x4f,0x00,0x00,0x01 } },
+    { 0x6500e6, 5, { 0xbb,0x79,0x00,0x00,0x00 } },
+    { 0x650343, 5, { 0xbe,0x79,0x00,0x00,0x00 } },
+    { 0x650557, 6, { 0x8d,0xbd,0x90,0x4d,0x00,0x00 } },
+    { 0x650563, 3, { 0x83,0xc0,0xfb } },  { 0x6505ad, 3, { 0x8d,0x4e,0xfb } },
+    { 0x650796, 3, { 0x83,0xfe,0x0b } },  { 0x6507a8, 3, { 0x83,0xf8,0x0b } },
+    { 0x6508cb, 3, { 0x83,0xc0,0xfb } },  { 0x6508eb, 3, { 0x83,0xc1,0xfb } },
+    { 0x650b33, 3, { 0x6b,0xc0,0xf5 } },  { 0x650b3a, 6, { 0x8d,0x81,0x90,0x4d,0x00,0x00 } },
+    { 0x650b40, 5, { 0xba,0x0b,0x00,0x00,0x00 } },
+    { 0x650b88, 3, { 0x83,0xfd,0x0a } },  { 0x650b8d, 3, { 0x83,0xfb,0x0a } },
+    { 0x650b98, 7, { 0x89,0x04,0x95,0x90,0xee,0xd7,0x00 } },
+    { 0x650bf9, 5, { 0xb8,0xa3,0x8b,0x2e,0xba } }, { 0x650c02, 3, { 0xc1,0xef,0x03 } }, { 0x650c06, 3, { 0x6b,0xff,0x0b } },
+    { 0x650c14, 5, { 0xb8,0xa3,0x8b,0x2e,0xba } }, { 0x650c1d, 3, { 0xc1,0xe9,0x03 } }, { 0x650c21, 3, { 0x6b,0xc9,0x0b } },
+    { 0x650c26, 5, { 0xb8,0xa3,0x8b,0x2e,0xba } }, { 0x650c2d, 3, { 0xc1,0xea,0x03 } }, { 0x650c30, 3, { 0x6b,0xd2,0xf5 } },
+    { 0x650c35, 5, { 0xb8,0xa3,0x8b,0x2e,0xba } }, { 0x650c3c, 3, { 0xc1,0xea,0x03 } }, { 0x650c43, 3, { 0x6b,0xd2,0xf5 } },
+    { 0x650c50, 3, { 0x6b,0xd2,0x0b } },
+    { 0x650c55, 7, { 0x89,0x04,0x95,0x90,0xee,0xd7,0x00 } },
+    { 0x650c8f, 5, { 0xba,0x0b,0x00,0x00,0x00 } },
+    { 0x650cb0, 6, { 0x8b,0x90,0x90,0xee,0xd7,0x00 } },
+    { 0x650cbe, 5, { 0x3d,0xe4,0x01,0x00,0x00 } },
+};
+static void PatchGrassGrid() {
+    if (g_build != 9) return;
+    for (const GridSite& g : kGridSites) {
+        uint8_t want[8]; memcpy(want, g.b, g.n);
+        if (g.n >= 6 && *(uint32_t*)(want + g.n - 4) == 0xd7ee90) *(uint32_t*)(want + g.n - 4) += (uint32_t)g_delta;   // absolute address: relocated
+        if (memcmp((void*)(g.at + g_delta), want, g.n)) { Log("Grass grid left at 11 x 11 (code at %06x does not match)", g.at); return; } }
+    const int N = kGrid, N2 = N * N, H = N / 2;
+    const uint32_t idx = 0xc + N2 * 0xa4, flag = idx + N2 * 4, size = (flag + 4 + 15) & ~15u, centre = idx + (H * N + H) * 4;
+    int s = 0; while ((2 << s) <= N) s++;                          // shift so the reciprocal fits in 32 bits
+    const uint32_t magic = (uint32_t)(((1ull << (32 + s)) + N - 1) / N);
+    static uint32_t* arr = (uint32_t*)VirtualAlloc(nullptr, N2 * 4, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    uint8_t* tr = TrampAlloc(128); if (!arr || !tr) { Log("Grass grid left at 11 x 11 (no memory)"); return; }
+    auto at = [](uint32_t a) { return (uintptr_t)(a + g_delta); };
+    auto put = [&](uint32_t a, std::initializer_list<uint8_t> l) { uint8_t b[16]; int i = 0; for (uint8_t x : l) b[i++] = x; Poke(at(a), b, i); };
+    auto put32 = [&](uint32_t a, int off, uint32_t v) { Poke(at(a) + off, &v, 4); };
+    auto jmpTo = [&](uint32_t a, uint8_t* to, int len) { uint8_t b[16]; memset(b, 0x90, sizeof b); b[0] = 0xe9; *(int32_t*)(b + 1) = (int32_t)((uintptr_t)to - (at(a) + 5)); Poke(at(a), b, len); };
+    // "cmp eax,121 / jb back" with a bigger count: cmp eax,imm32 / jb back / jmp on
+    auto cmpJb = [&](uint32_t a, uint32_t back) { uint8_t* p = tr; *p++ = 0x3d; *(uint32_t*)p = N2; p += 4; *p++ = 0x0f; *p++ = 0x82; Rel32(p, at(back)); p += 4;
+        *p++ = 0xe9; Rel32(p, at(a + 5)); p += 4; jmpTo(a, tr, 5); tr = p; };
+    put32(0x62598b, 1, size); put32(0x6259b3, 2, idx); cmpJb(0x6259c6, 0x6259c0);
+    { uint8_t* p = tr; *p++ = 0x68; *(uint32_t*)p = N2; p += 4; *p++ = 0x68; *(uint32_t*)p = 0xa4; p += 4; *p++ = 0xe9; Rel32(p, at(0x6259f9)); p += 4; jmpTo(0x6259f2, tr, 7); tr = p; }
+    put32(0x625a16, 2, flag); put32(0x64fd88, 2, idx); put32(0x64fd8e, 1, N2 - 1); put32(0x64fde2, 2, flag);
+    { uint8_t* p = tr; *p++ = 0x05; *(uint32_t*)p = 0x84; p += 4; *p++ = 0x8d; *p++ = 0x91; *(uint32_t*)p = N2; p += 4; *p++ = 0xe9; Rel32(p, at(0x64fdf0)); p += 4; jmpTo(0x64fde8, tr, 8); tr = p; }
+    put32(0x64fe25, 1, N2); put32(0x64fe5f, 2, flag);
+    { uint8_t* p = tr; *p++ = 0x8d; *p++ = 0x8e; *(uint32_t*)p = N2; p += 4; *p++ = 0x8d; *p++ = 0x56; *p++ = 0xf0; *p++ = 0xe9; Rel32(p, at(0x64fe71)); p += 4; jmpTo(0x64fe6b, tr, 6); tr = p; }
+    put32(0x64fe91, 2, idx); cmpJb(0x64fe9e, 0x64fe98); put32(0x64fec1, 2, flag); put32(0x64fed4, 2, centre);
+    put32(0x650004, 2, idx); cmpJb(0x650016, 0x650010); put32(0x650049, 2, flag);
+    put32(0x6500e6, 1, N2); put32(0x650343, 1, N2); put32(0x650557, 2, idx);
+    const uint8_t mh = (uint8_t)-H, mn = (uint8_t)-N;
+    put(0x650563, { 0x83,0xc0,mh }); put(0x6505ad, { 0x8d,0x4e,mh }); put(0x650796, { 0x83,0xfe,(uint8_t)N }); put(0x6507a8, { 0x83,0xf8,(uint8_t)N });
+    put(0x6508cb, { 0x83,0xc0,mh }); put(0x6508eb, { 0x83,0xc1,mh });
+    put(0x650b33, { 0x6b,0xc0,mn }); put32(0x650b3a, 2, idx); put32(0x650b40, 1, N);
+    put(0x650b88, { 0x83,0xfd,(uint8_t)(N - 1) }); put(0x650b8d, { 0x83,0xfb,(uint8_t)(N - 1) }); put32(0x650b98, 3, (uint32_t)(uintptr_t)arr);
+    for (uint32_t a : { 0x650bf9u, 0x650c14u, 0x650c26u, 0x650c35u }) put32(a, 1, magic);
+    for (uint32_t a : { 0x650c02u, 0x650c1du, 0x650c2du, 0x650c3cu }) { uint8_t v = (uint8_t)s; Poke(at(a) + 2, &v, 1); }
+    put(0x650c06, { 0x6b,0xff,(uint8_t)N }); put(0x650c21, { 0x6b,0xc9,(uint8_t)N }); put(0x650c30, { 0x6b,0xd2,mn }); put(0x650c43, { 0x6b,0xd2,mn });
+    put(0x650c50, { 0x6b,0xd2,(uint8_t)N }); put32(0x650c55, 3, (uint32_t)(uintptr_t)arr); put32(0x650c8f, 1, N); put32(0x650cb0, 2, (uint32_t)(uintptr_t)arr);
+    put32(0x650cbe, 1, N2 * 4);
+    r_grassEdgeUnits = H * 32.0f + 16.0f;
+    Log("Grass grid %d x %d tiles: grass can reach %.0f units", N, N, r_grassEdgeUnits);
+}
+
 // ---------------------------------------------------------------- grass reach (September build)
 // Grass lives in an 11 x 11 grid of ground tiles that follows the camera, and the renderer draws none of it past 176
 // units (0xc1efa8). Inside that, each kind of grass has its own, much shorter fade distance (23, 50 and 75 units in the
 // first level): a tile only gets a kind of grass while the camera is within that distance plus a short fade band
-// (0x686380), and the grass passes fade it out there (0x6abb60, 0x6ac130). Above 100% the Grass setting moves every
-// kind's distance towards the 176 edge: at 400% all grass reaches the edge of the grid.
+// (0x686380), and the grass passes fade it out there (0x6abb60, 0x6ac130). Grass Distance moves every kind's distance
+// out to 176, 336 or 496 units (the last two need the bigger grid above).
 extern "C" { float g_grassT = 0, g_grassEdge = 176.0f, g_grassZero = 0; }
+static bool r_capSet = false;
 #define GRASS_REACH(reg, scratch, src) \
     "movss " reg ", dword ptr " src "\n sub esp, 16\n movups [esp], " scratch "\n movss " scratch ", dword ptr [_g_grassEdge]\n" \
     "subss " scratch ", " reg "\n maxss " scratch ", dword ptr [_g_grassZero]\n mulss " scratch ", dword ptr [_g_grassT]\n" \
@@ -414,11 +511,15 @@ static void PatchGrass() {
 }
 static void GrassReach() {
     if (!r_grassOk) return;
-    float t = cfg.grass <= 1.0f ? 0.0f : cfg.grass >= 4.0f ? 1.0f : (cfg.grass - 1.0f) / 3.0f;
-    static float logged = 0; static DWORD since = 0;
-    if (t != g_grassT) { g_grassT = t; since = GetTickCount(); }
-    if (since && GetTickCount() - since > 1500 && logged != t) {       // once the slider has settled
-        logged = t; since = 0; Log(t >= 1 ? "Grass drawn to the edge of its grid (176 units)" : "Grass reaches %.0f%% of the way from its own distance to the grid edge", t * 100); }
+    if (!r_capSet) { r_capSet = true; if (r_grassEdgeUnits != 176.0f) Poke(0xc1efa8 + g_delta, &r_grassEdgeUnits, 4); }
+    static const float kReach[4] = { 0, 176, 336, 496 };          // Original, Far, Very far, Maximum
+    int lvl = cfg.grassReach < 0 ? 0 : cfg.grassReach > 3 ? 3 : cfg.grassReach;
+    float edge = kReach[lvl] < r_grassEdgeUnits ? kReach[lvl] : r_grassEdgeUnits, t = lvl ? 1.0f : 0.0f;
+    if (!lvl) edge = r_grassEdgeUnits;
+    static int logged = -1; static DWORD since = 0;
+    if (t != g_grassT || edge != g_grassEdge) { g_grassT = t; g_grassEdge = edge; since = GetTickCount(); }
+    if (since && GetTickCount() - since > 1500 && logged != lvl) {      // once the setting has settled
+        logged = lvl; since = 0; if (lvl) Log("Grass drawn out to %.0f units", edge); else Log("Grass at its original distances"); }
 }
 
 // ---------------------------------------------------------------- per-frame effect switches
@@ -576,6 +677,7 @@ bool ApplyPatches(HMODULE exe) {
         g_gfxPatched = true; Log("Effects, FOV and menu hooks installed");
         PatchReticle();
         PatchGrass();
+        PatchGrassGrid();
     } else snprintf(g_status, sizeof g_status, "Effect controls unavailable: %s", g_why);
 
     // frame rate

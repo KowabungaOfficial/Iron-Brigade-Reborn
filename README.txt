@@ -1,4 +1,4 @@
-IRON BRIGADE REBORN 3.3.5
+IRON BRIGADE REBORN 3.3.6
 =========================
 
 INSTALL
@@ -11,22 +11,26 @@ No game files are changed. To uninstall, delete dinput8.dll
 
 WHERE THE OPTIONS ARE
 Help & Options > Settings & Controls
+- Invert Camera Y, Controller Vibration, Mouse Sensitivity, Controller
+  Sensitivity, FOV, the remapping pages, Audio Settings, Display Settings
+  and GRAPHICS OPTIONS, all on one page.
 - FOV: the slider's right end is 120 degrees.
   Above the default 79 the reticle moves lower, and the guns still aim
   where it points.
-- CONTROLLER SENSITIVITY (under FOV): how fast the right stick turns the
-  camera, on the same scale as MOUSE SENSITIVITY (8.5 is the game's
-  default). MOUSE SENSITIVITY now only sets the mouse.
+- CONTROLLER SENSITIVITY (under Mouse Sensitivity): how fast the right
+  stick turns the camera, on the same scale as MOUSE SENSITIVITY (8.5 is
+  the game's default). MOUSE SENSITIVITY now only sets the mouse.
 - Invert Camera Y stays as you set it. (The game's tutorial used to turn it
   on if your first look was downwards.)
-- Display Settings > MORE GRAPHICS OPTIONS:
-  frame rate, frame rate counter, borderless window, supersampling,
-  texture filter, bloom strength, depth of field, vignette.
-- MORE GRAPHICS OPTIONS > MORE OPTIONS:
-  draw distance, object detail, shadow distance, grass, color grading,
-  fog, button icons, more pads on/off.
-- MORE OPTIONS > PRESETS: one-click presets.
-VSync, shadows, SSAO, FXAA and bloom on/off stay on the Display Settings page.
+- Upload Error Reports is hidden to make room.
+- Display Settings: subtitles, brightness, resolution, fullscreen,
+  BORDERLESS WINDOW, VSync, shadows, SSAO, FXAA, bloom on/off.
+- GRAPHICS OPTIONS: frame rate, frame rate counter, supersampling,
+  draw distance, object detail, shadow distance, grass, grass distance,
+  texture filter.
+- GRAPHICS OPTIONS > MORE OPTIONS: bloom strength, depth of field,
+  vignette, color grading, fog, button icons, more pads on/off, and three
+  one-click presets.
 Motion blur and chromatic aberration are not in this game.
 
 BORDERLESS WINDOW
@@ -49,12 +53,18 @@ THE SLIDERS (100 = the game's original)
 - Object detail: higher keeps full-detail models and materials further away.
 - Shadow distance: higher makes the sun cast shadows further away. Shadows
   near you stay exactly as sharp as before.
-- Grass: 0 turns grass off, 100 is the original amount and distance.
-  Above 100 grass reaches further; at 400 all grass is drawn out to 176
-  units around you, the edge of the area the game keeps grass in.
+- Grass: how much grass there is. 0 turns grass off, 100 is the original.
 - Bloom: 0 is no glow, 200 is twice the original.
 These scale the game's own settings for each level, so the game's changes
 during missions and cutscenes still happen.
+
+GRASS DISTANCE
+- ORIGINAL: each kind of grass stops at its own short distance, as in the
+  original game.
+- FAR, VERY FAR, MAXIMUM: all grass is drawn out to 176, 336 or 496 units
+  around you.
+- Further grass costs frame rate. In testing at 4K with 4X supersampling,
+  120 fps became about 105 on VERY FAR and about 67 on MAXIMUM.
 
 FIRST LAUNCH
 - Display Settings > Resolution: pick 3840x2160 with the highest Hz listed.
@@ -85,7 +95,7 @@ BUTTON ICONS
   Xbox and most pads: Xbox buttons;
   PlayStation pads: Cross, Circle, Square, Triangle, L1/R1, L2/R2 and
   the sticks, taken from the game's own PlayStation 3 artwork.
-- MORE GRAPHICS OPTIONS > MORE OPTIONS > BUTTON ICONS:
+- GRAPHICS OPTIONS > MORE OPTIONS > BUTTON ICONS:
   AUTOMATIC (switches to a controller as soon as it is plugged in or
   used, and to the one still connected when another is unplugged), XBOX
   or PLAYSTATION.
@@ -103,12 +113,12 @@ Everyone must use this mod at the same frame rate, or set it to 30.
 Otherwise the games will go out of step. Co-op has not been tested.
 
 IF SOMETHING GOES WRONG
-- Below your chosen rate at 4K: set draw distance and object detail back
-  to 100, turn supersampling off, then turn off SSAO, then shadows,
-  then lower the resolution.
+- Below your chosen rate at 4K: set grass distance to ORIGINAL or FAR,
+  draw distance and object detail back to 100, turn supersampling off,
+  then turn off SSAO, then shadows, then lower the resolution.
 - Game speed or behavior looks wrong: set Frame rate to 30 and restart.
   That is the original timing.
-- MORE GRAPHICS OPTIONS is missing: press F10 for a panel with the same
+- GRAPHICS OPTIONS is missing: press F10 for a panel with the same
   options, and look at IronBrigadeReborn.log.
 - Supported builds: 25 September 2015 (everything) and 21 May 2015
   (F10 panel instead of the menu pages, no PlayStation icons; connect

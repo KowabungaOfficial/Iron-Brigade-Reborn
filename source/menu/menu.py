@@ -78,36 +78,31 @@ P.gpButton = gpButton
 
 def gpFill():
     this.gpSliderPlain(this.page1.gp_padsens, 19, "CONTROLLER SENSITIVITY", 3, 12)
+    this.gpToggle(this.page3.gp_borderless, 18, "BORDERLESS WINDOW")
     a = this.page6
-    a.h0.text = "FRAME RATE AND DISPLAY"
-    a.h1.text = "IMAGE"
+    a.h0.text = "GRAPHICS"
     this.gpChoice(a.r0, 1, "FRAME RATE", ["30 FPS", "60 FPS", "90 FPS", "120 FPS", "144 FPS", "165 FPS", "240 FPS"])
     this.gpToggle(a.r1, 2, "SHOW FRAME RATE")
-    this.gpToggle(a.r2, 18, "BORDERLESS WINDOW")
-    this.gpChoice(a.r3, 17, "SUPERSAMPLING", ["OFF", "2X", "4X"])
-    this.gpChoice(a.r4, 9, "TEXTURE FILTER", ["STANDARD", "2X", "4X", "8X", "16X"])
-    this.gpSlider(a.r5, 10, "BLOOM", 0, 200)
-    this.gpToggle(a.r6, 3, "DEPTH OF FIELD")
-    this.gpToggle(a.r7, 4, "VIGNETTE")
-    this.gpButton(a.r8, "MORE OPTIONS", "gpMore")
+    this.gpChoice(a.r2, 17, "SUPERSAMPLING", ["OFF", "2X", "4X"])
+    this.gpSlider(a.r3, 12, "DRAW DISTANCE", 50, 400)
+    this.gpSlider(a.r4, 13, "OBJECT DETAIL", 50, 400)
+    this.gpSlider(a.r5, 11, "SHADOW DISTANCE", 50, 300)
+    this.gpSlider(a.r6, 14, "GRASS", 0, 100)
+    this.gpChoice(a.r7, 20, "GRASS DISTANCE", ["ORIGINAL", "FAR", "VERY FAR", "MAXIMUM"])
+    this.gpChoice(a.r8, 9, "TEXTURE FILTER", ["STANDARD", "2X", "4X", "8X", "16X"])
+    this.gpButton(a.r9, "MORE OPTIONS", "gpMore")
     b = this.page7
-    b.h0.text = "DISTANCE AND DETAIL"
-    b.h1.text = "MORE"
-    this.gpSlider(b.r0, 12, "DRAW DISTANCE", 50, 400)
-    this.gpSlider(b.r1, 13, "OBJECT DETAIL", 50, 400)
-    this.gpSlider(b.r2, 11, "SHADOW DISTANCE", 50, 300)
-    this.gpSlider(b.r3, 14, "GRASS", 0, 400)
-    this.gpToggle(b.r4, 6, "COLOR GRADING")
-    this.gpToggle(b.r5, 7, "FOG")
-    this.gpChoice(b.r6, 16, "BUTTON ICONS", ["AUTOMATIC", "XBOX", "PLAYSTATION"])
-    this.gpToggle(b.r7, 15, "MORE PADS")
-    this.gpButton(b.r8, "PRESETS", "gpPresets")
-    c = this.page8
-    c.h0.text = "PRESETS"
-    c.h1.text = ""
-    this.gpButton(c.r0, "CLEAN IMAGE", "gpClean")
-    this.gpButton(c.r1, "ORIGINAL LOOK", "gpOriginal")
-    this.gpButton(c.r2, "HIGHEST QUALITY", "gpHighest")
+    b.h0.text = "MORE OPTIONS"
+    this.gpSlider(b.r0, 10, "BLOOM", 0, 200)
+    this.gpToggle(b.r1, 3, "DEPTH OF FIELD")
+    this.gpToggle(b.r2, 4, "VIGNETTE")
+    this.gpToggle(b.r3, 6, "COLOR GRADING")
+    this.gpToggle(b.r4, 7, "FOG")
+    this.gpChoice(b.r5, 16, "BUTTON ICONS", ["AUTOMATIC", "XBOX", "PLAYSTATION"])
+    this.gpToggle(b.r6, 15, "MORE PADS")
+    this.gpButton(b.r7, "PRESET: CLEAN IMAGE", "gpClean")
+    this.gpButton(b.r8, "PRESET: ORIGINAL LOOK", "gpOriginal")
+    this.gpButton(b.r9, "PRESET: HIGHEST QUALITY", "gpHighest")
 P.gpFill = gpFill
 
 def gpClean():
@@ -121,65 +116,81 @@ def gpHighest():
     this.gpFill()
 def gpMore():
     this.gotoPage(7)
-def gpPresets():
-    this.gotoPage(8)
 def gpOpen():
-    if this.m_bOptionsChanged: this.saveDisplayChanges()
-    if this.m_bIsSettingsAcceptPopupOpen == False: this.gotoPage(6)
+    this.gotoPage(6)
 P.gpClean = gpClean
 P.gpOriginal = gpOriginal
 P.gpHighest = gpHighest
 P.gpMore = gpMore
-P.gpPresets = gpPresets
 P.gpOpen = gpOpen
 
+# Settings & Controls: ten rows on the shared background, Upload Error Reports (it reported to a server that is gone)
+# left out. Display: Borderless Window under Fullscreen, every row centred on its band.
 def initControls():
     this.gp_initControls()
     p = this.page1
-    p.controller_remapping._y = 368
-    p.xbox_controller_remapping._y = 413
-    p.audio_options._y = 462
-    p.display_options._y = 508
-    this.gpButton(this.page3.gp_open, "MORE GRAPHICS OPTIONS", "gpOpen")
+    p.invert_y._y = ROW(TOG,0)
+    p.controller_vibration._y = ROW(TOG,1)
+    p.camera_sensitivity._y = ROW(SLI,2)
+    p.camera_fov._y = ROW(SLI,4)
+    p.controller_remapping._y = ROW(BTN,5)
+    p.xbox_controller_remapping._y = ROW(BTN,6)
+    p.audio_options._y = ROW(BTN,7)
+    p.display_options._y = ROW(BTN,8)
+    p.upload_reports._visible = False
+    q = this.page3
+    q.subtitles._y = ROW(TOG,0)
+    q.screen_brightness._y = ROW(SLI,1)
+    q.resolution._y = ROW(CHO,2)
+    q.fullscreen._y = ROW(TOG,3)
+    q.vsync._y = ROW(TOG,5)
+    q.shadowmapping._y = ROW(TOG,6)
+    q.ssao._y = ROW(TOG,7)
+    q.fxaa._y = ROW(TOG,8)
+    q.bloom._y = ROW(TOG,9)
+    this.gpButton(p.gp_graphics, "GRAPHICS OPTIONS", "gpOpen")
     this.gpFill()
 P.initControls = initControls
 
 def setupMenuControls():
     this.gp_setupMenuControls()
-    last = this.page3.bloom
-    mine = this.page3.gp_open
-    nxt = last.downControl
-    last.downControl = mine
-    mine.upControl = last
-    mine.downControl = nxt
-    nxt.upControl = mine
-    fov = this.page1.camera_fov
-    pad = this.page1.gp_padsens
-    below = fov.downControl
-    fov.downControl = pad
-    pad.upControl = fov
-    pad.downControl = below
-    below.upControl = pad
+    p = this.page1
+    l1 = [p.invert_y, p.controller_vibration, p.camera_sensitivity, p.gp_padsens, p.camera_fov, p.controller_remapping, p.xbox_controller_remapping, p.audio_options, p.display_options, p.gp_graphics]
+    if this.iPage == 1:
+        if this.m_bIsGamepad == False:
+            l1.push(this.defaultsButton)
+            l1.push(this.backButton)
+    q = this.page3
+    l3 = [q.subtitles, q.screen_brightness]
+    if q.resolution.Enabled(): l3.push(q.resolution)
+    l3.push(q.fullscreen)
+    l3.push(q.gp_borderless)
+    l3.push(q.vsync)
+    l3.push(q.shadowmapping)
+    l3.push(q.ssao)
+    l3.push(q.fxaa)
+    l3.push(q.bloom)
+    if this.iPage == 3:
+        if this.m_bIsGamepad == False:
+            l3.push(this.backButton)
+            if this.m_bOptionsChanged: l3.push(this.saveButton)
     a = this.page6
     b = this.page7
-    c = this.page8
-    la = [a.r0, a.r1, a.r2, a.r3, a.r4, a.r5, a.r6, a.r7, a.r8]
-    lb = [b.r0, b.r1, b.r2, b.r3, b.r4, b.r5, b.r6, b.r7, b.r8]
-    lc = [c.r0, c.r1, c.r2]
+    la = [a.r0, a.r1, a.r2, a.r3, a.r4, a.r5, a.r6, a.r7, a.r8, a.r9]
+    lb = [b.r0, b.r1, b.r2, b.r3, b.r4, b.r5, b.r6, b.r7, b.r8, b.r9]
     if this.m_bIsGamepad == False:
         if this.iPage == 6: la.push(this.backButton)
         if this.iPage == 7: lb.push(this.backButton)
-        if this.iPage == 8: lc.push(this.backButton)
+    _global.Options.OptionsControl.setupMenu(l1, True)
+    _global.Options.OptionsControl.setupMenu(l3, True)
     _global.Options.OptionsControl.setupMenu(la, True)
     _global.Options.OptionsControl.setupMenu(lb, True)
-    _global.Options.OptionsControl.setupMenu(lc, True)
 P.setupMenuControls = setupMenuControls
 
 def gotoPage(page):
     this.gp_gotoPage(page)
     this.page6._visible = page == 6
     this.page7._visible = page == 7
-    this.page8._visible = page == 8
     if page > 5:
         this.page1._visible = False
         this.page2._visible = False
@@ -196,16 +207,17 @@ def gotoPage(page):
         this.hintbar.Layout()
         if page == 6: _global.g_Navigator.SetCurrentFocus(this.page6.r0)
         if page == 7: _global.g_Navigator.SetCurrentFocus(this.page7.r0)
-        if page == 8: _global.g_Navigator.SetCurrentFocus(this.page8.r0)
 P.gotoPage = gotoPage
 
 def exitToMenu():
     if this.iPage > 5:
         this.gpSet(41, 0)
-        if this.iPage == 8: this.gotoPage(7)
+        if this.iPage == 7:
+            this.gotoPage(6)
+            _global.g_Navigator.SetCurrentFocus(this.page6.r9)
         else:
-            if this.iPage == 7: this.gotoPage(6)
-            else: this.gotoPage(3)
+            this.gotoPage(1)
+            _global.g_Navigator.SetCurrentFocus(this.page1.gp_graphics)
         _global.Common.Sounds.PlaySound(_global.Common.Sounds.SOUND_BACK)
     else:
         this.gpSet(41, 0)
