@@ -48,8 +48,8 @@ Features
   pixels, 4x four times, then scales the picture down. Very clean edges, heavy at 4K.
   Changes apply right away.
 - **Graphics options in the game's own menu:** frame rate, frame rate counter, texture
-  filtering up to 16x, bloom strength, depth of field, vignette, film grain, color grading
-  and fog on/off.
+  filtering up to 16x, bloom strength, depth of field, vignette, color grading and fog
+  on/off.
 - **Distance and detail:** draw distance and object detail up to 400%, shadow distance up to 300%,
   and grass density. They scale the game's own settings, so 100 is the original.
 - **Presets:** Clean Image, Original Look and Highest Quality.
@@ -70,7 +70,7 @@ Help & Options > Settings & Controls
 | --- | --- |
 | Settings & Controls | FOV (right end = 120) |
 | Display Settings | Resolution, VSync, shadows, SSAO, FXAA, bloom (the game's own) |
-| Display Settings > More Graphics Options | Frame rate, frame rate counter, borderless window, supersampling, texture filter, bloom strength, depth of field, vignette, film grain |
+| Display Settings > More Graphics Options | Frame rate, frame rate counter, borderless window, supersampling, texture filter, bloom strength, depth of field, vignette |
 | More Graphics Options > More Options | Draw distance, object detail, shadow distance, grass, color grading, fog, button icons, more pads |
 | More Options > Presets | Clean Image, Original Look, Highest Quality |
 
@@ -145,6 +145,7 @@ Changelog
 - Fixed: Show Frame Rate, the F10 panel, supersampling, texture filtering and PlayStation button icons stopped working a moment after the game started. Windows' Direct3D rewrites the game's function table after every display change, which unhooked the mod; it now hooks back in right away.
 - Fixed: supersampling no longer makes the screen reset over and over, and F10 no longer freezes the controls behind a panel you can't see.
 - The title screen, videos and loading screens now run at your chosen frame rate instead of 1000+ fps.
+- Removed the Film Grain option: the game never draws film grain, so the option had nothing to switch.
 
 **3.3**
 - Borderless window option. It runs at your desktop resolution, keeps VSync, and switches with Alt+Enter.

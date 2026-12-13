@@ -16,17 +16,17 @@ template<int N> static int IndexOf(const int (&a)[N], int v) { int b = 0; for (i
 
 void ApplyPreset(int n) {
     Settings d;
-    if (n == 1) { cfg.dof = cfg.vignette = cfg.grain = 0; return; }
+    if (n == 1) { cfg.dof = cfg.vignette = 0; return; }
     if (n == 3) { cfg.drawDistance = 2; cfg.lodDistance = 2; cfg.shadowDistance = 2; cfg.grass = 1; cfg.anisotropy = 16; return; }
     d.frameRate = cfg.frameRate; d.menuKey = cfg.menuKey; d.showFps = cfg.showFps; d.morePads = cfg.morePads; d.buttonIcons = cfg.buttonIcons; d.borderless = cfg.borderless;
-    if (n == 2) { d.dof = d.vignette = d.grain = 1; d.anisotropy = 0; }
+    if (n == 2) { d.dof = d.vignette = 1; d.anisotropy = 0; }
     cfg = d;
 }
 static float GetValue(int id) {
     switch (id) {
     case 1: return (float)IndexOf(kRates, cfg.frameRate);
     case 2: return (float)cfg.showFps;   case 3: return (float)cfg.dof;        case 4: return (float)cfg.vignette;
-    case 5: return (float)cfg.grain;     case 6: return (float)cfg.colorGrade; case 7: return (float)cfg.fog;
+    case 6: return (float)cfg.colorGrade; case 7: return (float)cfg.fog;
     case 9: return (float)IndexOf(kAniso, cfg.anisotropy);
     case 10: return cfg.bloomStrength * 100; case 11: return cfg.shadowDistance * 100; case 12: return cfg.drawDistance * 100;
     case 13: return cfg.lodDistance * 100;   case 14: return cfg.grass * 100;          case 15: return (float)cfg.morePads;
@@ -45,7 +45,7 @@ static void SetValue(int id, float v) {
     switch (id) {
     case 1: if (i >= 0 && i < 7) cfg.frameRate = kRates[i]; break;
     case 2: cfg.showFps = b; break;    case 3: cfg.dof = b; break;        case 4: cfg.vignette = b; break;
-    case 5: cfg.grain = b; break;      case 6: cfg.colorGrade = b; break; case 7: cfg.fog = b; break;
+    case 6: cfg.colorGrade = b; break; case 7: cfg.fog = b; break;
     case 9: if (i >= 0 && i < 5) cfg.anisotropy = kAniso[i]; break;
     case 10: cfg.bloomStrength = Clamp(v / 100, 0, 2); break;  case 11: cfg.shadowDistance = Clamp(v / 100, .5f, 3); break;
     case 12: cfg.drawDistance = Clamp(v / 100, .5f, 4); break; case 13: cfg.lodDistance = Clamp(v / 100, .5f, 4); break;

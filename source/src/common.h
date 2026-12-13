@@ -14,7 +14,7 @@
 
 struct Settings {
     int   frameRate = 120;      // simulation + render rate; applied at startup only
-    int   dof = 0, vignette = 0, grain = 0;      // lens effects (off by default)
+    int   dof = 0, vignette = 0;                 // lens effects (off by default)
     int   colorGrade = 1, fog = 1;
     float bloomStrength = 1.0f;
     float shadowDistance = 1.0f, drawDistance = 1.0f, lodDistance = 1.0f, grass = 1.0f;
