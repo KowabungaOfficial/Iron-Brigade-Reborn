@@ -255,7 +255,7 @@ static void DrawPanel() {
         Mult("Grass", &cfg.grass, 0, 1, "How much grass is drawn. 0% turns it off.");
         ImGui::SeparatorText("Controllers");
         Check("More controllers", &cfg.morePads, "PlayStation, Switch and most other pads, shown to the game as Xbox pads. Turn off if Steam Input or DS4Windows already handles your pad.");
-        static const char* icons[] = { "Follow the pad in use", "Xbox", "PlayStation" };
+        static const char* icons[] = { "Automatic (follow the controller)", "Xbox", "PlayStation" };
         if (ImGui::BeginCombo("Button icons", icons[cfg.buttonIcons < 0 || cfg.buttonIcons > 2 ? 0 : cfg.buttonIcons])) { for (int i = 0; i < 3; i++) if (ImGui::Selectable(icons[i], i == cfg.buttonIcons)) { cfg.buttonIcons = i; s_dirty = true; } ImGui::EndCombo(); }
         Tip("Keyboard prompts appear by themselves when you use the keyboard.");
         { PadInfo p[8]; int n = PadList(p, 8); static const char* kinds[] = { "Xbox icons", "PlayStation icons", "Xbox icons, Nintendo letters", "Xbox icons" };

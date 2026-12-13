@@ -21,8 +21,13 @@ static const int kMax = 8; static Slot s_slot[kMax]; static CRITICAL_SECTION s_c
 static XPad s_merged; static DWORD s_mergedPacket = 1; static bool s_any = false; static int s_last = -1;   // what the game sees, and who moved last
 static XVib s_vib; static LONG s_vibSeq = 0;
 static volatile LONG s_state = 0;            // 0 starting, 1 SDL running, -1 SDL off (the game's own XInput only)
-volatile LONG g_padKind = kPadXbox;          // the kind of pad used last, for the button icons
+volatile LONG g_padKind = kPadXbox;          // the kind of controller the button icons match
 static const char* KindName(int k) { return k == kPadPlayStation ? "PlayStation" : k == kPadNintendo ? "Nintendo" : k == kPadXbox ? "Xbox" : "other"; }
+// On Automatic the button icons match a controller as soon as it is plugged in, again whenever one is picked up, and
+// match the controller that is left when the one they matched is unplugged.
+static void IconsFor(int kind, const char* name, const char* why) {
+    if (g_padKind != kind) { InterlockedExchange(&g_padKind, kind); Log("Button icons: %s (%s, %s)", KindName(kind), name, why); }
+}
 
 int PadList(PadInfo* out, int max) {
     int n = 0; EnterCriticalSection(&s_cs);
@@ -56,12 +61,14 @@ static void Open(int index) {
     if (gc) SDL_GameControllerSetPlayerIndex(gc, 0);       // player 1 light on every pad
     EnterCriticalSection(&s_cs); s_slot[s] = n; LeaveCriticalSection(&s_cs);
     Log("Controller connected: %s (%s%s)", n.name, KindName(n.kind), gc ? "" : ", no button map: guessed layout");
+    IconsFor(n.kind, n.name, "plugged in");
 }
 static void Close(SDL_JoystickID id) {
     for (int i = 0; i < kMax; i++) if (s_slot[i].js && s_slot[i].id == id) {
         Slot old = s_slot[i]; if (s_last == i) s_last = -1; EnterCriticalSection(&s_cs); memset(&s_slot[i], 0, sizeof s_slot[i]); LeaveCriticalSection(&s_cs);
         if (old.gc) SDL_GameControllerClose(old.gc); else SDL_JoystickClose(old.js);
         Log("Controller disconnected: %s", old.name);
+        if (old.kind == g_padKind) for (int k = 0; k < kMax; k++) if (s_slot[k].js) { IconsFor(s_slot[k].kind, s_slot[k].name, "still connected"); break; }
     }
 }
 static void RumbleOff(Slot& s) { if (s.gc) SDL_GameControllerRumble(s.gc, 0, 0, 0); else SDL_JoystickRumble(s.js, 0, 0, 0); }
@@ -143,7 +150,7 @@ static DWORD WINAPI PadThread(void*) {
             XPad p; Read(s, p); any = true;
             if (memcmp(&p, &s.pad, sizeof p)) {
                 if (Active(s.pad, p)) { if (s_last != i) { if (s_last >= 0 && s_slot[s_last].js) RumbleOff(s_slot[s_last]); s_last = i; s.vibSent = s_vibSeq - 1; }
-                    if (g_padKind != s.kind) { InterlockedExchange(&g_padKind, s.kind); Log("Button icons: %s (%s)", KindName(s.kind), s.name); } }
+                    IconsFor(s.kind, s.name, "in use"); }
                 s.pad = p;
 #ifdef BENCH
                 Log("pad %d: buttons %04x lt %d rt %d left %d,%d right %d,%d", i + 1, p.b, p.lt, p.rt, p.lx, p.ly, p.rx, p.ry);
