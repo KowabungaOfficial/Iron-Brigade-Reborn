@@ -28,7 +28,7 @@ Installation
 -------
 
 1. Download the zip from the latest release on the [Releases](../../releases).
-2. Copy `dinput8.dll`, `ibr_net.dll` and the `dxvk` folder into the folder that contains `IronBrigade.exe`.
+2. Copy `dinput8.dll`, `ibr_net.dll` and `dxvk` to the game directory next to `IronBrigade.exe`.
    (`ibr_net.dll` is only for online play: the world list, invite codes and P2P. The `dxvk` folder is for Vulkan.)
 3. Start the game. In Display Settings, pick your resolution with the highest Hz listed.
 
