@@ -253,6 +253,14 @@ static void DrawPanel() {
         if (ImGui::BeginCombo("Supersampling", ss[si])) { for (int i = 0; i < 3; i++) if (ImGui::Selectable(ss[i], i == si)) { cfg.ssaa = i == 2 ? 4 : i == 1 ? 2 : 1; s_dirty = true; } ImGui::EndCombo(); }
         Tip("The game's own anti-aliasing: draws the picture at a higher resolution and scales it down. 2x draws twice the pixels, 4x four times. Very sharp edges, but heavy at 4K.");
         if (cfg.ssaa > 1 && DisplaySsaaLive() < cfg.ssaa) ImGui::TextColored(ImVec4(1, .8f, .3f, 1), "Your graphics card allows %s at this resolution.", DisplaySsaaLive() > 1 ? "2x" : "no supersampling");
+        { const ImVec4 warn(1, .8f, .3f, 1); int in = RendererInUse();
+          ImGui::BeginDisabled(!cfg.vulkan && !RendererDxvkFound());
+          Check("Vulkan (DXVK)", &cfg.vulkan, "Draws the game through DXVK, which runs Direct3D 9 on Vulkan, instead of Windows' own Direct3D 9. Frames can reach the screen more evenly, so it may look smoother, but it is slower with heavy supersampling and does not go above your monitor's refresh rate. On by default; off draws with Windows' own Direct3D 9. Takes effect the next time the game starts. If Vulkan cannot run on this PC, the game starts on Direct3D 9 by itself.");
+          ImGui::EndDisabled();
+          if (RendererRestartPending()) ImGui::TextColored(warn, "Restart the game to switch to %s.", cfg.vulkan ? "Vulkan" : "Direct3D 9");
+          else if (cfg.vulkan && in != 1) ImGui::TextColored(warn, "Vulkan is on but not in use: %s", RendererProblem());
+          else if (!cfg.vulkan && !RendererDxvkFound()) ImGui::TextDisabled("DXVK is not in the game folder (dxvk\\d3d9.dll).");
+          else ImGui::TextDisabled("Drawing with %s now.", in == 1 ? "Vulkan (DXVK)" : in == 2 ? "the d3d9.dll in the game folder" : "Direct3D 9"); }
 
         ImGui::SeparatorText("Camera");
         uint8_t* p = g_gfxPatched ? Profile() : nullptr; float a = s_h ? (float)s_w / s_h : 16.f / 9; float h = p ? VerticalToHorizontal(*(float*)(p + 0x160), a) : 79;
@@ -334,8 +342,32 @@ static void InitUi(IDirect3DDevice9* d) {
     if (GetFileAttributesA(f) == INVALID_FILE_ATTRIBUTES || !io.Fonts->AddFontFromFileTTF(f, 18.0f)) io.Fonts->AddFontDefault();
     ImGui_ImplDX9_Init(d); s_ui = true; Log("Settings panel ready");
 }
+#ifdef DIAG
+// test builds: "bench SECONDS LABEL" records every frame's time and logs the average, the median, the slowest frames.
+static float* b_ft; static int b_n, b_cap; static LARGE_INTEGER b_prev, b_end; static char b_label[48];
+void BenchStart(float sec, const char* label) {
+    LARGE_INTEGER f, now; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&now);
+    b_cap = (int)(sec * 1000) + 100; free(b_ft); b_ft = (float*)malloc(b_cap * sizeof(float)); b_n = 0; b_prev = now;
+    b_end.QuadPart = now.QuadPart + (LONGLONG)(sec * f.QuadPart); strncpy(b_label, label, sizeof b_label - 1); Log("bench %s: %.0f s", b_label, sec);
+}
+static int CmpF(const void* a, const void* b) { float x = *(const float*)a, y = *(const float*)b; return x < y ? -1 : x > y; }
+static void BenchFrame(LARGE_INTEGER now, LARGE_INTEGER fq) {
+    if (!b_ft) return;
+    if (b_n < b_cap) b_ft[b_n++] = (float)((now.QuadPart - b_prev.QuadPart) * 1000.0 / fq.QuadPart); b_prev = now;
+    if (now.QuadPart < b_end.QuadPart) return;
+    double sum = 0; for (int i = 0; i < b_n; i++) sum += b_ft[i];
+    qsort(b_ft, b_n, sizeof(float), CmpF); auto P = [&](double q) { int i = (int)(q * (b_n - 1)); return b_ft[i < 0 ? 0 : i]; };
+    double low = 0; int k = b_n / 100 > 0 ? b_n / 100 : 1; for (int i = b_n - k; i < b_n; i++) low += b_ft[i]; low /= k;
+    Log("bench %s: %d frames, %.1f fps average, frame time median %.2f ms, 95%% %.2f ms, 99%% %.2f ms, slowest %.2f ms, 1%% low %.1f fps",
+        b_label, b_n, b_n * 1000.0 / sum, P(.5), P(.95), P(.99), b_ft[b_n - 1], 1000.0 / low);
+    free(b_ft); b_ft = nullptr;
+}
+#endif
 static void Measure() {
     static LARGE_INTEGER fq, last; static int n = 0; static uint32_t t0 = 0; static double sinceLog = 0; LARGE_INTEGER now; QueryPerformanceCounter(&now);
+#ifdef DIAG
+    if (fq.QuadPart) BenchFrame(now, fq);
+#endif
     if (!fq.QuadPart) { QueryPerformanceFrequency(&fq); last = now; return; }
     n++; double s = (double)(now.QuadPart - last.QuadPart) / fq.QuadPart; if (s < .5) return;
     if (s > 2) { n = 0; last = now; return; }      // frames were not reaching this hook (a reset, a long load): start over
@@ -682,8 +714,7 @@ static HRESULT WINAPI Hook_CreateDevice(IDirect3D9* o, UINT ad, D3DDEVTYPE ty, H
 IUnknown* WINAPI Hook_Direct3DCreate9(UINT sdk) {
     static bool once = false; if (!once) { once = true; InitializeCriticalSection(&s_cs);
         if (HMODULE m = LoadLibraryA("winmm.dll")) if (auto f = (UINT(WINAPI*)(UINT))GetProcAddress(m, "timeBeginPeriod")) f(1); }   // 1 ms sleeps, needed for even pacing above 60 fps
-    auto real = (IDirect3D9*(WINAPI*)(UINT))GetProcAddress(LoadLibraryA("d3d9.dll"), "Direct3DCreate9");
-    IDirect3D9* o = real ? real(sdk) : nullptr; if (!o) { Log("Direct3DCreate9 failed"); return nullptr; }
+    IDirect3D9* o = RendererCreate(sdk); if (!o) { Log("Direct3DCreate9 failed"); return nullptr; }
     void** v = *(void***)o; if (v[16] != (void*)Hook_CreateDevice) { o_CreateDevice = (CreateDevice_t)v[16]; WritePtr(&v[16], (void*)Hook_CreateDevice); }
     return o;
 }

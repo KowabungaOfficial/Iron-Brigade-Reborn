@@ -24,12 +24,22 @@ def gpToggle(c, id, label):
     def up(val):
         if val: this.gpOwner.gpSet(this.gpId, 1)
         else: this.gpOwner.gpSet(this.gpId, 0)
+        if this.gpId == 26: this.gpOwner.gpVulkanLabel(this)
     c.update = up
     c.on_check.oCallbackObject = c
     c.on_check.sCallbackObjectFunctionName = "checkOn"
     c.off_check.oCallbackObject = c
     c.off_check.sCallbackObjectFunctionName = "checkOff"
 P.gpToggle = gpToggle
+
+# Vulkan takes effect when the game starts again: until then the row says so, like Frame Rate.
+def gpVulkanLabel(c):
+    s = this.gpGet(31)
+    if s > 1.5: c.setLabel("VULKAN UNAVAILABLE")
+    else:
+        if s > 0.5: c.setLabel("RESTART GAME")
+        else: c.setLabel("VULKAN (DXVK)")
+P.gpVulkanLabel = gpVulkanLabel
 
 def gpChoice(c, id, label, list):
     c.update = None
@@ -105,9 +115,11 @@ def gpFill():
     this.gpToggle(b.r5, 6, "COLOR GRADING")
     this.gpChoice(b.r6, 16, "BUTTON ICONS", ["AUTOMATIC", "XBOX", "PLAYSTATION"])
     this.gpToggle(b.r7, 15, "MORE PADS")
-    this.gpButton(b.r8, "PRESET: CLEAN IMAGE", "gpClean")
-    this.gpButton(b.r9, "PRESET: ORIGINAL LOOK", "gpOriginal")
-    this.gpButton(b.r10, "PRESET: HIGHEST QUALITY", "gpHighest")
+    this.gpToggle(b.r8, 26, "VULKAN (DXVK)")
+    this.gpVulkanLabel(b.r8)
+    this.gpButton(b.r9, "PRESET: CLEAN IMAGE", "gpClean")
+    this.gpButton(b.r10, "PRESET: ORIGINAL LOOK", "gpOriginal")
+    this.gpButton(b.r11, "PRESET: HIGHEST QUALITY", "gpHighest")
 P.gpFill = gpFill
 
 def gpClean():
@@ -185,7 +197,7 @@ def setupMenuControls():
     a = this.page6
     b = this.page7
     la = [a.r0, a.r1, a.r2, a.r3, a.r4, a.r5, a.r6, a.r7, a.r8, a.r9, a.r10, a.r11]
-    lb = [b.r0, b.r1, b.r2, b.r3, b.r4, b.r5, b.r6, b.r7, b.r8, b.r9, b.r10]
+    lb = [b.r0, b.r1, b.r2, b.r3, b.r4, b.r5, b.r6, b.r7, b.r8, b.r9, b.r10, b.r11]
     if this.m_bIsGamepad == False:
         if this.iPage == 6: la.push(this.backButton)
         if this.iPage == 7: lb.push(this.backButton)

@@ -234,6 +234,11 @@ void SplitTestBegin(int n, int kb) {
     for (int p = 1; p <= n && p <= 4; p++) { if (p == kb) Sit(1, 0, kPadXbox, "Keyboard and mouse"); else Sit(2, -100 - p, kPadXbox, "Test pad"); }
     Begin();
 }
+void SplitTestVirtual(int n) {      // seats the virtual pads (pad.cpp, "vpad") as players 1 to n
+    extern int PadVirtualId(int); s_nSeats = 0;
+    for (int p = 1; p <= n && p <= 4; p++) { int id = PadVirtualId(p); if (id < 0) { Log("split test: virtual pad %d is not there yet", p); return; } char nm[24]; snprintf(nm, sizeof nm, "Test pad %d", p); Sit(2, id, kPadXbox, nm); }
+    Begin();
+}
 static DWORD s_fakeUntil; static int s_fakeId;
 void SplitTestPad(int id, WORD b, DWORD ms) { SplitPadIn x = {}; x.b = b; SplitPadSeen(id, kPadXbox, "Test pad", &x); s_fakeId = id; s_fakeUntil = GetTickCount() + ms; }
 static void FakePadUp() { if (s_fakeUntil && (LONG)(GetTickCount() - s_fakeUntil) >= 0) { SplitPadIn x = {}; SplitPadSeen(s_fakeId, kPadXbox, "Test pad", &x); s_fakeUntil = 0; } }

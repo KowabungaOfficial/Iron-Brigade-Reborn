@@ -36,6 +36,7 @@ struct Settings {
     int   netMode = 0;          // online play: 0 Internet (the host's game is the server), 1 P2P, 2 your network (LAN), 3 Steam
     int   netPort = 28650;      // the host's game port (TCP)
     uint32_t netKey = 0;        // who this player is online when Steam is not signed in
+    int   vulkan = 1;           // draw through DXVK (Direct3D 9 on Vulkan) from the dxvk folder (default); off: Windows' Direct3D 9. Next start.
 };
 extern Settings cfg;
 extern int   g_activeRate;       // rate actually patched in this run (30 = untouched)
@@ -102,6 +103,16 @@ void DisplayDeviceCaps(UINT maxW, UINT maxH);
 void DisplaySetBorderless(bool on);
 bool DisplayBorderless();        // the game is in a borderless window right now
 int  DisplaySsaaLive();          // supersampling factor in use
+
+// renderer.cpp
+struct IDirect3D9;
+void RendererEarly();              // DllMain, after LoadSettings
+IDirect3D9* RendererCreate(UINT sdk);
+int  RendererInUse();              // 0 Windows' Direct3D 9, 1 Vulkan (DXVK), 2 a d3d9.dll in the game folder
+bool RendererDxvkFound();
+bool RendererRestartPending();     // the Vulkan setting differs from what this run started with
+const char* RendererProblem();     // why Vulkan was asked for but not used ("" if it was not)
+const char* RendererGpu();
 
 // overlay.cpp
 struct IUnknown;

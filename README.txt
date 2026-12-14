@@ -1,16 +1,16 @@
-IRON BRIGADE REBORN 3.4.1
+IRON BRIGADE REBORN 3.5.0
 =========================
 
 INSTALL
 1. Open the folder that contains IronBrigade.exe.
-2. Copy dinput8.dll and ibr_net.dll into it, next to IronBrigade.exe.
-   (ibr_net.dll is only for online play: the world list, invite codes
-   and P2P.)
+2. Copy dinput8.dll, ibr_net.dll and the dxvk folder into it, next to
+   IronBrigade.exe. (ibr_net.dll is only for online play: the world list,
+   invite codes and P2P. The dxvk folder is for Vulkan.)
 3. Start the game.
 
-No game files are changed. To uninstall, delete dinput8.dll and
-ibr_net.dll (and IronBrigadeReborn.ini / IronBrigadeReborn.log, which
-it creates).
+No game files are changed. To uninstall, delete dinput8.dll, ibr_net.dll
+and the dxvk folder (and IronBrigadeReborn.ini, IronBrigadeReborn.log and
+IronBrigade_d3d9.log, which are created).
 
 WHERE THE OPTIONS ARE
 Help & Options > Settings & Controls
@@ -35,7 +35,7 @@ Help & Options > Settings & Controls
   detail, grass, grass distance, grass brightness.
 - GRAPHICS OPTIONS > MORE OPTIONS: fog, smoke and dust, bloom strength,
   depth of field, vignette, color grading, button icons, more pads on/off,
-  and three one-click presets.
+  VULKAN (DXVK) on/off, and three one-click presets.
 - Dragging a slider all the way to the right gives its maximum.
 Motion blur, chromatic aberration and lens flares are not in this game
 (the glow around muzzle flashes, fires and engines is part of those
@@ -47,6 +47,30 @@ BORDERLESS WINDOW
 - VSync on the Display Settings page works here too.
 - Alt+Enter and the game's own Fullscreen setting switch between this and
   fullscreen. Turning Borderless off goes back to fullscreen.
+
+VULKAN (DXVK) (GRAPHICS OPTIONS > MORE OPTIONS, ON BY DEFAULT)
+- ON: the game draws through DXVK 3.2.1 (the dxvk folder), which turns
+  its Direct3D 9 into Vulkan. Frames reach the screen in step with the
+  monitor, so motion can look smoother.
+- OFF: Windows' own Direct3D 9, as the game always used.
+- A change takes effect when the game starts again (the row reads
+  RESTART GAME until then). Also in F10 > Display.
+- If Vulkan can't run (no dxvk folder, no Vulkan driver, or a graphics
+  card too old for DXVK, which needs Vulkan 1.3), the game starts on
+  Direct3D 9 by itself and F10 says why.
+- Tested at 4K and 120 fps on a Radeon RX 9070 XT: without supersampling
+  both held 120 fps; with 2X supersampling Vulkan ran at about 116, with
+  4X at about 70 where Direct3D 9 held 120. With heavy supersampling,
+  turn Vulkan off. In a borderless window Vulkan doesn't go above the
+  monitor's refresh rate. Split screen with four players walking around the
+  ship on Vulkan: player 1 (4X supersampling) about 60 fps, the others
+  70 to 85.
+- The Goldberg Steam emulator's overlay (in some builds of its
+  steam_api.dll) crashes the game under DXVK. While Vulkan is on the mod
+  turns it off with steam_settings\disable_overlay.txt, and removes that
+  file when Vulkan is turned off.
+- DXVK writes IronBrigade_d3d9.log next to the game. Don't also put a
+  d3d9.dll next to IronBrigade.exe: the mod loads DXVK itself.
 
 SUPERSAMPLING
 - The game's own anti-aliasing: it draws the picture larger and scales it
@@ -224,7 +248,13 @@ game's own co-op: the host picks the mission, everyone readies up.
   mission played together); not yet between two PCs over the internet.
 
 IF SOMETHING GOES WRONG
-- Below your chosen rate at 4K: set grass distance to ORIGINAL or FAR,
+- The mouse doesn't turn the camera: click into the game once. (Before
+  3.5.0 it stayed dead all session if the game started behind another
+  window.)
+- The game closes at startup, or won't start: turn VULKAN (DXVK) off
+  (or set Vulkan=0 in IronBrigadeReborn.ini) and try again.
+- Below your chosen rate at 4K: with 4X supersampling turn VULKAN (DXVK)
+  off first. Then set grass distance to ORIGINAL or FAR,
   draw distance and object detail back to 100, turn supersampling off,
   then turn off SSAO, then shadows, then lower the resolution.
 - Game speed or behavior looks wrong: set Frame rate to 30 and restart.
@@ -242,5 +272,6 @@ IF SOMETHING GOES WRONG
 LICENCES
 Iron Brigade Reborn is MIT licensed (LICENSE). SDL 2 and the SDL Game
 Controller DB are used under the zlib licence, Dear ImGui under MIT.
+dxvk\d3d9.dll is DXVK 3.2.1, unmodified, under the zlib/libpng licence.
 ibr_net.dll is built from iroh, tokio, rustls and other Rust crates, each
 under its own licence (THIRD-PARTY-NOTICES.txt lists them all).

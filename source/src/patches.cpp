@@ -447,6 +447,9 @@ static void DiagPump() {
             sscanf(line, "%*s %x %u %d %d %d %d %d %d", &b, &ms, &lx, &ly, &rx, &ry, &lt, &rt); PadOverride((WORD)b, lx, ly, rx, ry, lt, rt, ms); }
         else if (!strcmp(op, "key")) { extern void SplitKey(int); int vk = 0; sscanf(line, "%*s %x", &vk); SplitKey(vk); Log("cmd key %02x", vk); }
         else if (!strcmp(op, "split")) { extern void SplitTestBegin(int, int); int n = 2, lay = 0, kb = 1; sscanf(line, "%*s %d %d %d", &n, &lay, &kb); cfg.splitLayout = lay; SplitTestBegin(n, kb); }
+        else if (!strcmp(op, "vpad")) { extern void PadVirtual(int, unsigned, int, int, int, int, DWORD); int k = 1, lx = 0, ly = 0, rx = 0, ry = 0; unsigned b = 0, ms = 200;
+            sscanf(line, "%*s %d %x %d %d %d %d %u", &k, &b, &lx, &ly, &rx, &ry, &ms); if (k == 0) for (int i = 1; i <= 4; i++) PadVirtual(i, b, lx, ly, rx, ry, ms); else PadVirtual(k, b, lx, ly, rx, ry, ms); }
+        else if (!strcmp(op, "splitv")) { extern void SplitTestVirtual(int); int n = 2; sscanf(line, "%*s %d", &n); SplitTestVirtual(n); }
         else if (!strcmp(op, "lag")) { extern void SplitNetTestLag(DWORD); unsigned ms = 0; sscanf(line, "%*s %u", &ms); SplitNetTestLag(ms); }
         else if (!strcmp(op, "keep")) { extern void SplitNetTestKeep(bool); int on = 1; sscanf(line, "%*s %d", &on); SplitNetTestKeep(on != 0); }
         else if (!strcmp(op, "offline")) { extern void SplitNetTestOffline(bool); int on = 1; sscanf(line, "%*s %d", &on); SplitNetTestOffline(on != 0); }
@@ -454,14 +457,23 @@ static void DiagPump() {
             if (!strcmp(k, "grassreach")) cfg.grassReach = i; else if (!strcmp(k, "grass")) cfg.grass = v; else if (!strcmp(k, "bloom")) cfg.bloomStrength = v;
             else if (!strcmp(k, "fog")) cfg.fog = i; else if (!strcmp(k, "shadowres")) cfg.shadowRes = i; else if (!strcmp(k, "ssaa")) cfg.ssaa = i; else if (!strcmp(k, "taa")) cfg.taa = i;
             else if (!strcmp(k, "smoke")) cfg.smoke = i; else if (!strcmp(k, "grade")) cfg.colorGrade = i; else if (!strcmp(k, "dof")) cfg.dof = i;
+            else if (!strcmp(k, "taasharp")) cfg.taaSharp = i; else if (!strcmp(k, "rate")) cfg.frameRate = i;
             else if (!strcmp(k, "shadow")) cfg.shadowDistance = v; else if (!strcmp(k, "draw")) cfg.drawDistance = v; else if (!strcmp(k, "lod")) cfg.lodDistance = v;
             Log("cmd cfg %s = %g", k, v); }
         else if (!strcmp(op, "online")) { extern void OnlineTest(const char*); OnlineTest(line); }
         else if (!strcmp(op, "spawnloose")) { extern bool SplitSpawnLoose(int, int, int); int pl = 2, w = 1280, h = 720; sscanf(line, "%*s %d %d %d", &pl, &w, &h); SplitSpawnLoose(pl, w, h); }
         else if (!strcmp(op, "frame")) { extern void OverlayTraceFrame(); OverlayTraceFrame(); }
+        else if (!strcmp(op, "bench")) { extern void BenchStart(float, const char*); float sec = 20; char lab[48] = "run"; sscanf(line, "%*s %f %47s", &sec, lab); BenchStart(sec, lab); }
+        else if (!strcmp(op, "vsync")) { int on = 1; sscanf(line, "%*s %d", &on); if (uint8_t* p = Profile()) { p[0x144] = (uint8_t)on; InterlockedExchange(&g_requestSaveOptions, 1); Log("cmd vsync %d", on); } }
         else if (!strcmp(op, "audio")) { extern void AudioSessionsLog(); AudioSessionsLog(); }
         else if (!strcmp(op, "grassdim")) { float k = 1; sscanf(line, "%*s %f", &k); cfg.grassBright = (int)(k * 100 + .5f); Log("cmd grass brightness %d%%", cfg.grassBright); }
         else if (!strcmp(op, "exit")) { Log("cmd exit"); TerminateProcess(GetCurrentProcess(), 0); }
+        else if (!strcmp(op, "ren") || !strcmp(op, "del") || !strcmp(op, "rmdir")) {   // inside the game folder only (a loaded dll can be renamed, then deleted later)
+            char a[96] = "", b[96] = "", pa[MAX_PATH], pb[MAX_PATH]; sscanf(line, "%*s %95s %95s", a, b);
+            if (!a[0] || strstr(a, "..") || strstr(b, "..") || strpbrk(a, "/:") || strpbrk(b, "/:") || a[0] == '\\' || b[0] == '\\') Log("cmd %s: names inside the game folder only", op);
+            else { snprintf(pa, sizeof pa, "%s\\%s", ModDir(), a); snprintf(pb, sizeof pb, "%s\\%s", ModDir(), b);
+                BOOL ok = op[0] == 'd' ? DeleteFileA(pa) : op[0] == 'r' && op[1] == 'm' ? RemoveDirectoryA(pa) : MoveFileA(pa, pb);
+                Log("cmd %s %s %s: %s (%lu)", op, a, b, ok ? "done" : "failed", ok ? 0 : GetLastError()); } }
         else if (!strcmp(op, "where")) { extern int GameWorld(); Log("cmd where: world %d", GameWorld()); }
         else if (!strcmp(op, "testpad")) { extern void SplitTestPad(int, WORD, DWORD); int id = 7; unsigned b = 0x1000, ms = 200; sscanf(line, "%*s %d %x %u", &id, &b, &ms); SplitTestPad(-id, (WORD)b, ms); Log("cmd test pad %d buttons %04x", id, b); }
         else if (!strcmp(op, "hostnet")) { extern bool SplitHostLink(); SplitHostLink(); }
