@@ -84,6 +84,34 @@ static OLobby s_lob;
 static int s_role;                               // 0 none, 1 host, 2 client
 static int MemberIx(SteamId id) { for (int i = 0; i < s_lob.n; i++) if (s_lob.m[i].id == id) return i; return -1; }
 static const char* NameOf(SteamId id) { int i = MemberIx(id); return i >= 0 ? s_lob.m[i].name : nullptr; }
+// Every player's game must update at the same rate, tick for tick. With other players in the game, every game updates
+// at the shared rate below, whatever each player's frame rate is; each player still sees their own frame rate, the
+// frames between updates smoothed (smooth.cpp). Alone, a game runs at the player's own rate as always.
+// The rate only changes while a level loads: things in a level keep the speeds they were made with. So the host's ship
+// keeps the host's rate until the next load (a mission) after someone joins; the host's game says which rate it runs
+// at in the lobby ("ibr_rate"), and a player who joins takes that rate at once (joining loads the host's ship).
+static const int kSharedRate = 60;
+static bool s_joinLoad, s_sawLoad;               // a player who joined: until the load into the host's ship is over
+int OnlineTargetRate(bool* now) {                // the game's thread
+    *now = false; if (!OnlineActive()) return 0;
+    Guard g; if (!s_role) return 0;
+    if (s_role == 2) {
+        int host = atoi(s_lob.data.Get("ibr_rate"));
+        if (host < 30 || host > 240) return 0;   // a host from before 3.5.3: everyone keeps their own rate
+        if (s_joinLoad) { *now = true; return host; }
+    }
+    return s_lob.n > 1 ? kSharedRate : 0;
+}
+bool OnlineTogether() { Guard g; return OnlineActive() && (s_role == 2 || (s_role == 1 && s_lob.n > 1)); }
+void OnlineWorldSeen(bool between) {             // the game's thread: is a level loading (no world) right now?
+    if (!s_joinLoad) return;
+    if (between) s_sawLoad = true; else if (s_sawLoad) { s_joinLoad = s_sawLoad = false; }
+}
+static void HostData(const char* k, const char* v, bool del);
+void OnlineRateChanged(int rate) {               // the game's thread: the host tells its players
+    Guard g; if (s_role != 1) return; char v[16]; snprintf(v, sizeof v, "%d", rate);
+    if (s_lob.data.Set("ibr_rate", v)) HostData("ibr_rate", v, false);
+}
 static void ClearLobby() { for (int i = 0; i < kMaxM; i++) s_lob.m[i].md.Clear(); s_lob.data.Clear(); s_lob.id = s_lob.owner = 0; s_lob.n = 0; s_role = 0; }
 
 // games found (the world list, this network, an invite code or a typed address)
@@ -410,10 +438,12 @@ static void ClientFrame(uint8_t type, R& r) {
         ClearLobby(); s_lob.id = r.U64(); s_lob.owner = r.U64(); s_lob.type = (int)r.U32(); s_lob.limit = (int)r.U32(); s_lob.joinable = r.U8() != 0; int n = r.U8();
         for (int i = 0; i < n && i < kMaxM; i++) { s_lob.m[i].id = r.U64(); r.S(s_lob.m[i].name, 64); r.KV(s_lob.m[i].md); } s_lob.n = n < kMaxM ? n : kMaxM;
         r.KV(s_lob.data);
+        s_joinLoad = true; s_sawLoad = false;
         if (MemberIx(MyId()) < 0 && s_lob.n < kMaxM) { Member& m = s_lob.m[s_lob.n++]; m.id = MyId(); strncpy(m.name, MyName(), 63); m.md.Clear(); }
         s_role = 2; s_up.hello = true; DropPackets();
         LobbyEnter_t e = {}; e.lobby = s_lob.id; e.response = kEnterOk; if (s_joinCall) NetResult(s_joinCall, &e, sizeof e); else Post(CB_LobbyEnter, &e, sizeof e);
         s_joinCall = 0; s_joining = 0; s_nTgt = 0; Status("Joined %s's game", NameOf(s_lob.owner) ? NameOf(s_lob.owner) : "the host");
+        { int host = atoi(s_lob.data.Get("ibr_rate")); if (host) Log("Online: the host's game updates %d times a second; this player draws up to %d", host, g_ownRate); else Log("Online: the host has an Iron Brigade Reborn from before 3.5.3"); }
     } else if (type == M_Refuse) {
         uint32_t why = r.U32(); char text[160]; r.S(text, sizeof text); JoinFailed(why ? why : kEnterError, text);
     } else if (type == M_Info) {
@@ -646,11 +676,12 @@ static void TC MM_CountFilter(Proxy*, int n) { if (n > 0) s_maxResults = n; }
 static void TC MM_CompatFilter(Proxy*, uint32_t, uint32_t) {}
 static SteamId* TC MM_ByIndex(Proxy*, SteamId* ret, int i) { Guard g; *ret = i >= 0 && i < s_nList ? s_list[i] : 0; return ret; }
 static SteamId TC MM_Create(Proxy*, int type, int max) {
-    Guard g; SteamId h = NetNewCall(); LobbyCreated_t r = {};
+    Guard g; SteamId h = NetNewCall(); LobbyCreated_t r = {}; s_joinLoad = false;
     if (s_role == 1) CloseGame(); else if (s_role == 2) { W w; Queue(s_up, M_Bye, w); if (s_up.s != INVALID_SOCKET) send(s_up.s, (const char*)s_up.out, (int)s_up.outN, 0); Close(s_up); }
     ClearLobby(); DropPackets();
     s_lob.id = kLobbyMark | ((SteamId)Rnd32() << 8 & 0xffffffffffffULL) | 1; s_lob.owner = MyId(); s_lob.type = type; s_lob.limit = max > 0 && max <= kMaxM ? max : kMaxM; s_lob.joinable = true;
     s_lob.n = 1; s_lob.m[0].id = MyId(); strncpy(s_lob.m[0].name, MyName(), 63); s_role = 1;
+    { char v[16]; snprintf(v, sizeof v, "%d", g_activeRate); s_lob.data.Set("ibr_rate", v); }      // the rate this game runs at
     r.result = 1; r.lobby = s_lob.id; NetResult(h, &r, sizeof r);
     if (type == 2) OpenGame();          // a public game opens at once; others when the player asks for an invite code
     return h;
@@ -664,6 +695,7 @@ static SteamId TC MM_Join(Proxy*, uint32_t lo, uint32_t hi) {
 }
 static void TC MM_Leave(Proxy*, uint32_t lo, uint32_t hi) {
     Guard g; if (MakeId(lo, hi) != s_lob.id || !s_role) return;
+    s_joinLoad = false;
     if (s_role == 1) CloseGame(); else { W w; Queue(s_up, M_Bye, w); if (s_up.s != INVALID_SOCKET) send(s_up.s, (const char*)s_up.out, (int)s_up.outN, 0); Close(s_up); }
     ClearLobby(); DropPackets();
 }
@@ -776,6 +808,7 @@ void* OnlineProxy(int which, void* real) {
 }
 // The game's thread, once per loop: callbacks for the game, and the list result when it's ready.
 void OnlinePump() {
+    SimRateSync();
     Ev evs[64]; int n = 0;
     { Guard g;
       if (s_listCall) { DWORD t = GetTickCount() - s_listAt; bool lanDone = t > 900; bool worldDone = !s_searching || t > 5000; if (lanDone && worldDone) FinishList(); }

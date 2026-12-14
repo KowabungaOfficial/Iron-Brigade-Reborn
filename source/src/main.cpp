@@ -34,6 +34,9 @@ void LoadSettings() {
 #undef I
 #undef F
     { char b[32]; GetPrivateProfileStringA(SEC, "PlayerKey", "0", b, sizeof b, s_ini); cfg.netKey = (uint32_t)strtoul(b, nullptr, 10); }   // online play without Steam
+#ifdef DIAG
+    if (const char* r = strstr(GetCommandLineA(), "-ibrrate ")) { int v = atoi(r + 9); if (v >= 30 && v <= 240) cfg.frameRate = v; }   // test copies at another frame rate
+#endif
     if (cfg.ssaa == 3) cfg.ssaa = 2;
     if (cfg.grass > 1) { if (GetPrivateProfileIntA(SEC, "GrassDistance", -1, s_ini) == -1) cfg.grassReach = 1; cfg.grass = 1; }   // 3.3.5: Grass above 100 meant reach
     // Before 3.0 the draw and detail distances worked backwards, so values saved then mean the opposite now.
@@ -282,7 +285,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID) {
         char old[MAX_PATH]; snprintf(old, sizeof old, "%s\\GraphicsPlus.ini", s_dir); MoveFileA(old, s_ini);
         snprintf(old, sizeof old, "%s\\GraphicsPlus.log", s_dir); DeleteFileA(old);
     }
-    DeleteFileA(s_log); Log("Iron Brigade Reborn 3.5.2"); LoadSettings(); SplitSettings(); RendererEarly();
+    DeleteFileA(s_log); Log("Iron Brigade Reborn 3.5.3"); LoadSettings(); SplitSettings(); RendererEarly();
 #ifdef DIAG
     AddVectoredExceptionHandler(1, CrashLog);
     { HMODULE crt = GetModuleHandleA("msvcr90.dll"); if (crt) { o_abort = (void(__cdecl*)())GetProcAddress(crt, "abort"); o_purecall = (int(__cdecl*)())GetProcAddress(crt, "_purecall"); }

@@ -1,4 +1,4 @@
-IRON BRIGADE REBORN 3.5.2
+IRON BRIGADE REBORN 3.5.3
 =========================
 
 INSTALL
@@ -227,8 +227,11 @@ Joining: from your own ship, F10 > Online: type the invite code or an
 address (192.168.1.20, or 203.0.113.5:28650) and press JOIN, or press
 FIND GAMES for the world list and your network's games. Then it is the
 game's own co-op: the host picks the mission, everyone readies up.
-- Everyone needs this mod at the same frame rate (or 30). Otherwise the
-  games go out of step.
+- Everyone needs this mod (3.5.3 or later). Each player keeps their own
+  frame rate and screen size: with other players in a game, every game
+  updates 60 times a second, and a higher frame rate still shows, with
+  smoothed frames in between. On the STEAM setting, everyone still needs
+  the same frame rate.
 - The world list and invite codes go through public Nostr relays, P2P
   through iroh (and its public relays when no direct path is found).
 - WINDOWS FIREWALL: when Windows asks about Iron Brigade, choose Allow

@@ -40,7 +40,7 @@ static float GetValue(int id) {
     case 19: return cfg.padSens;
     case 23: return (float)cfg.grassBright;  case 24: return (float)cfg.taa;   case 25: return (float)cfg.taaSharp;
     case 26: return (float)cfg.vulkan;
-    case 30: return cfg.frameRate != g_activeRate ? 1.0f : 0.0f;
+    case 30: return cfg.frameRate != g_ownRate ? 1.0f : 0.0f;
     case 31: return RendererRestartPending() ? 1.0f : cfg.vulkan && RendererInUse() != 1 ? 2.0f : 0.0f;   // Vulkan: restart, or not available
     case 50: return SplitRunning() ? 1.0f : 0.0f;
     case 51: return ReticleSpotNow();              // the HUD, every update: where the reticle goes now
