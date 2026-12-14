@@ -158,12 +158,12 @@ bool SplitStart(int n, int w, int h) {
 }
 #ifdef DIAG
 // test builds: another player's copy with no split-screen link (its own save, a window), to test online play on one PC
-bool SplitSpawnLoose(int n, int w, int h) {
+bool SplitSpawnLoose(int n, int w, int h, int rate) {
     if (SplitGuest() || n < 2 || n > 4) return false;
     if (!s_job) { s_job = CreateJobObjectA(nullptr, nullptr); JOBOBJECT_EXTENDED_LIMIT_INFORMATION li = {}; li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         if (s_job) SetInformationJobObject(s_job, JobObjectExtendedLimitInformation, &li, sizeof li); }
     char dir[MAX_PATH]; SaveDir(n, dir, sizeof dir); char game[MAX_PATH]; snprintf(game, sizeof game, "%s\\Doublefine\\IronBrigade", dir); MakeDirs(game); FirstSave(n, dir);
-    char exe[MAX_PATH]; GetModuleFileNameA(nullptr, exe, sizeof exe); char cmd[MAX_PATH * 2]; snprintf(cmd, sizeof cmd, "\"%s\" -window -width %d -height %d -ibrplayer %d", exe, w, h, n);
+    char exe[MAX_PATH]; GetModuleFileNameA(nullptr, exe, sizeof exe); char cmd[MAX_PATH * 2]; snprintf(cmd, sizeof cmd, "\"%s\" -window -width %d -height %d -ibrplayer %d -ibrrate %d", exe, w, h, n, rate >= 30 && rate <= 240 ? rate : cfg.frameRate);
     char* env = EnvFor(dir); STARTUPINFOA si = { sizeof si }; si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_SHOWNOACTIVATE; PROCESS_INFORMATION pi = {};
     char cwd[MAX_PATH]; strncpy(cwd, exe, sizeof cwd); if (char* s = strrchr(cwd, '\\')) *s = 0;
     BOOL ok = CreateProcessA(exe, cmd, nullptr, nullptr, FALSE, CREATE_SUSPENDED, env, cwd, &si, &pi); free(env);

@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "addr_sept.h"
+#include "smooth.h"
 
 uintptr_t g_delta = 0; int g_build = 0;
 uintptr_t VA(uintptr_t a) {
@@ -11,7 +12,8 @@ uintptr_t VA(uintptr_t a) {
     return a + g_delta;
 }
 bool  g_exeOk = false, g_simPatched = false, g_gfxPatched = false;
-int   g_activeRate = 30;
+int   g_activeRate = 30;      // the game's updates per second right now (online: the host's)
+int   g_ownRate = 30;         // this player's own frame rate, as set when the game started
 char  g_status[256] = "";
 volatile LONG g_requestSaveOptions = 0, g_optionsMenuOpen = 0;
 
@@ -115,6 +117,13 @@ NAKED Stub_SlowCounter() { __asm__(
     "push eax\n push edx\n mov eax, dword ptr [_g_pWorldMgr]\n mov eax, [eax]\n mov eax, [eax+0x10]\n mov eax, [eax]\n"
     "mov eax, [eax+0xa3c]\n xor edx, edx\n div dword ptr [_g_k]\n test edx, edx\n jnz 1f\n inc dword ptr [ebx+0xe0]\n"
     "1: pop edx\n pop eax\n ret\n"); }
+// The game draws a frame only when the world has updated since the last one (or no world runs). For smoothed frames
+// (smooth.cpp) it draws on every pass of its loop instead; the frames are then held at the player's own rate.
+extern "C" { uint8_t g_drawEveryPass; uintptr_t t_drawGo, t_drawSkip; }
+NAKED Stub_DrawGate() { __asm__(
+    "mov ecx, dword ptr [esi+0x118]\n cmp ecx, edi\n jne 1f\n mov edx, dword ptr [esi+0x11c]\n cmp edx, ebx\n jne 1f\n"
+    "cmp byte ptr [_g_drawEveryPass], 0\n jne 1f\n jmp dword ptr [_t_drawSkip]\n"
+    "1: jmp dword ptr [_t_drawGo]\n"); }
 // "movss [ebp+8],xmm0" in the camera: same store, but never past 150 degrees vertical.
 NAKED Stub_ClampFov() { __asm__(
     "minss xmm0, dword ptr [_g_maxVFov]\n movss dword ptr [ebp+8], xmm0\n ret\n"); }
@@ -175,7 +184,7 @@ NAKED Stub_CamTrack() { __asm__(
     "sub esp, 4\n fstp dword ptr [esp]\n push esi\n call dword ptr [_t_camEval]\n"
     "mov eax, dword ptr [esp+8]\n mov dword ptr [edi], eax\n pop edi\n ret 4\n"); }
 static void PatchCameraTracks() {
-    if (g_build != 9) return;
+    static bool done; if (g_build != 9 || done) return; done = true;
     uint8_t* at = (uint8_t*)(0x7bd0f5 + g_delta);
     static const uint8_t before[] = { 0x57, 0x8d, 0x44, 0x24, 0x44 }, rate[] = { 0xd8, 0x0d, 0x5c, 0xed, 0xc1, 0x00 };
     bool ok = !memcmp(at - 5, before, 5) && at[0] == 0xe8 && (uintptr_t)(at + 5) + *(int32_t*)(at + 1) == 0x7c0180 + g_delta &&
@@ -457,6 +466,8 @@ static void DiagPump() {
             if (!strcmp(k, "grassreach")) cfg.grassReach = i; else if (!strcmp(k, "grass")) cfg.grass = v; else if (!strcmp(k, "bloom")) cfg.bloomStrength = v;
             else if (!strcmp(k, "fog")) cfg.fog = i; else if (!strcmp(k, "shadowres")) cfg.shadowRes = i; else if (!strcmp(k, "ssaa")) cfg.ssaa = i; else if (!strcmp(k, "taa")) cfg.taa = i;
             else if (!strcmp(k, "smoke")) cfg.smoke = i; else if (!strcmp(k, "grade")) cfg.colorGrade = i; else if (!strcmp(k, "dof")) cfg.dof = i;
+            else if (!strcmp(k, "slowms")) { extern int g_diagSlowMs; g_diagSlowMs = i; }      // a slow PC: every main loop pass takes this much longer
+            else if (!strcmp(k, "simrate")) { extern int g_diagRate; g_diagRate = i; }      // switch the game's updates a second as if online
             else if (!strcmp(k, "vignette")) cfg.vignette = i; else if (!strcmp(k, "aniso")) cfg.anisotropy = i; else if (!strcmp(k, "fps")) cfg.showFps = i;
             else if (!strcmp(k, "icons")) cfg.buttonIcons = i; else if (!strcmp(k, "grassbright")) cfg.grassBright = i; else if (!strcmp(k, "preset")) ApplyPreset(i);
             else if (!strcmp(k, "borderless")) DisplaySetBorderless(i != 0);
@@ -467,7 +478,7 @@ static void DiagPump() {
             else if (!strcmp(k, "shadow")) cfg.shadowDistance = v; else if (!strcmp(k, "draw")) cfg.drawDistance = v; else if (!strcmp(k, "lod")) cfg.lodDistance = v;
             Log("cmd cfg %s = %g", k, v); }
         else if (!strcmp(op, "online")) { extern void OnlineTest(const char*); OnlineTest(line); }
-        else if (!strcmp(op, "spawnloose")) { extern bool SplitSpawnLoose(int, int, int); int pl = 2, w = 1280, h = 720; sscanf(line, "%*s %d %d %d", &pl, &w, &h); SplitSpawnLoose(pl, w, h); }
+        else if (!strcmp(op, "spawnloose")) { extern bool SplitSpawnLoose(int, int, int, int); int pl = 2, w = 1280, h = 720, rt = 0; sscanf(line, "%*s %d %d %d %d", &pl, &w, &h, &rt); SplitSpawnLoose(pl, w, h, rt); }
         else if (!strcmp(op, "frame")) { extern void OverlayTraceFrame(); OverlayTraceFrame(); }
         else if (!strcmp(op, "bench")) { extern void BenchStart(float, const char*); float sec = 20; char lab[48] = "run"; sscanf(line, "%*s %f %47s", &sec, lab); BenchStart(sec, lab); }
         else if (!strcmp(op, "vsync")) { int on = 1; sscanf(line, "%*s %d", &on); if (uint8_t* p = Profile()) { p[0x144] = (uint8_t)on; InterlockedExchange(&g_requestSaveOptions, 1); Log("cmd vsync %d", on); } }
@@ -774,8 +785,14 @@ static void KeepClocksInStep() {
     DWORD now = GetTickCount();
     if (!lastLog || now - lastLog > 10000) { lastLog = now; Log("Clocks put back in step after a pause or load: one game update per frame again (%u so far)", fixes); }
 }
+#ifdef DIAG
+int g_diagSlowMs, g_diagRate;
+#endif
 extern "C" void __cdecl MainThreadPump() {
-    KeepClocksInStep(); OverlayKeepHooks(); PadPump(); DisplayPump(); SplitPump();
+#ifdef DIAG
+    if (g_diagSlowMs > 0 && g_diagSlowMs < 1000) Sleep(g_diagSlowMs);
+#endif
+    SimRateSync(); KeepClocksInStep(); OverlayKeepHooks(); PadPump(); DisplayPump(); SplitPump();
 #ifdef BENCH
     BenchPump();
 #endif
@@ -811,8 +828,20 @@ static const RAW kReady  = { 0x4abce0, 8, { 0xf3,0x0f,0x10,0x89,0xcc,0,0,0 } };
 static const RAW kDirect = { 0x62532c, 6, { 0x0f,0x85,0xcf,0,0,0 } };     // jne +0xcf
 static const RAW kFovSt  = { 0x486f5e, 5, { 0xf3,0x0f,0x11,0x45,0x08 } };
 
-static bool PatchSim(int rate) {
+// The parts of the frame rate that are numbers: what the patched code reads, and tick counts written into instructions.
+// Written from the original values every time, so the rate can change while the game runs (online: to the host's).
+static void SimValues(int rate) {
     const float k = rate / 30.0f;
+    g_rate = (float)rate; g_period = 1.0f / rate; g_flashStep = g_period;
+    g_groundTicks = 8.0f * k; g_k = (unsigned)(k + 0.5f); if (!g_k) g_k = 1;
+    for (auto& p : kSimImm32)  { uint32_t v = (uint32_t)(p.was * k + 0.5f); Poke(VA(p.at), &v, 4); if (p.at == 0x487062) g_fovBlend = 1.0f / v; }
+    for (auto& p : kSimImm8)   { int v = (int)(p.was * k + 0.5f); uint8_t b = (uint8_t)(v > 127 ? 127 : v); Poke(VA(p.at), &b, 1); }
+    unsigned wide = 0x2000; for (float r = k; r >= 1.5f; r /= 2) wide <<= 1;
+    for (auto& p : kSimDice)   { uint32_t v = wide - 1; Poke(VA(p.at), &v, 4); }
+    unsigned every = 1; while (every < 2 * k) every <<= 1;          // AI line-of-sight stagger: every 2 ticks at 30 Hz
+    uint8_t mask = (uint8_t)(every - 1); Poke(VA(0x513fb4), &mask, 1);
+}
+static bool PatchSim(int rate) {
     bool ok = true;
     for (auto& p : kSimFloats) if (MEM<uint32_t>(p.at) != VA(p.was)) ok = Bad("constant", p.at);
     for (auto& p : kSimImm32)  if (MEM<uint32_t>(p.at) != p.was)     ok = Bad("timer", p.at);
@@ -822,20 +851,57 @@ static bool PatchSim(int rate) {
     if (MEM<uint32_t>(0x6dc11f) != 0x0d100ff3 || MEM<uint32_t>(0x6dc123) != VA(0xbb0d70)) ok = Bad("code", 0x6dc11f);
     if (!ok) return false;                         // all or nothing: never run half-converted
 
-    g_rate = (float)rate; g_period = 1.0f / rate; g_flashStep = g_period;
-    g_groundTicks = 8.0f * k; g_k = (unsigned)(k + 0.5f); if (!g_k) g_k = 1;
+    SimValues(rate);
     for (auto& p : kSimFloats) { uint32_t v = (uint32_t)(uintptr_t)p.to; Poke(VA(p.at), &v, 4); }
-    for (auto& p : kSimImm32)  { uint32_t v = (uint32_t)(p.was * k + 0.5f); Poke(VA(p.at), &v, 4); if (p.at == 0x487062) g_fovBlend = 1.0f / v; }
-    for (auto& p : kSimImm8)   { int v = (int)(p.was * k + 0.5f); uint8_t b = (uint8_t)(v > 127 ? 127 : v); Poke(VA(p.at), &b, 1); }
-    unsigned wide = 0x2000; for (float r = k; r >= 1.5f; r /= 2) wide <<= 1;
-    for (auto& p : kSimDice)   { uint32_t v = wide - 1; Poke(VA(p.at), &v, 4); }
-    unsigned every = 1; while (every < 2 * k) every <<= 1;          // AI line-of-sight stagger: every 2 ticks at 30 Hz
-    uint8_t mask = (uint8_t)(every - 1); Poke(VA(0x513fb4), &mask, 1);
     uint8_t jmp = 0xeb; Poke(VA(0x6ec899), &jmp, 1);                // always finish the catch-up ticks before drawing
     PutJmp(0x4abce0, (void*)Stub_WeaponReady);
     PutCall(0x77cd16, (void*)Stub_SlowCounter, 6);
     PutCall(0x6dc11f, (void*)Stub_HudStep, 8);
     return true;
+}
+
+// ---------------------------------------------------------------- changing the rate while the game runs
+// Online, every player's game must update at the same rate, tick for tick, so a player who joins someone's game
+// switches to the host's rate for as long as they are in it (each player still draws at most their own frame rate: see
+// PaceFrames). The world's clocks keep their tick length from when they were made, so they are given the new one too.
+bool SimSetRate(int rate) {
+    if (rate < 30 || rate > 240) return false;
+    if (rate == g_activeRate) return true;
+    float before = g_period;
+    if (!g_simPatched) { if (!g_gfxPatched || !PatchSim(rate)) return false; g_simPatched = true; PatchCameraTracks(); }
+    else SimValues(rate);
+    int clocks = 0;
+    if (uint8_t* m = g_pWorldMgr ? *(uint8_t**)g_pWorldMgr : nullptr) {
+        uint8_t** list = *(uint8_t***)(m + 0x10); uint32_t n = *(uint32_t*)(m + 8) >> 6;
+        for (uint32_t i = 0; list && i < n && i < 16; i++) { uint8_t* c = list[i]; if (!c) continue;
+            if (g_build == 9) { uintptr_t v = *(uintptr_t*)c; if (v != 0xbf4ba4 + g_delta && v != 0xc0ed04 + g_delta) continue; }   // the game's two clock types
+            float speed = *(float*)(c + 0xa58), per = *(float*)(c + 0xa50);      // +a50 tick length, +a54 ticks a second, +a58 speed
+            if (!(speed > 0) || fabsf(per - speed * before) > before * speed * .01f) continue;   // a clock the game set some other way
+            *(float*)(c + 0xa50) = speed * g_period; *(float*)(c + 0xa54) = g_rate / speed; clocks++; }
+    }
+    Log("Game updates: %d a second from now (%s; %d clocks moved)", rate, rate == g_ownRate ? "this player's own frame rate" : "the shared rate for online games", clocks);
+    g_activeRate = rate;
+    return true;
+}
+// Called on the game's thread: whenever the rate this game should run at differs from the one it runs at. Things in a
+// level take their speeds and timings from the rate when they are made, so the rate changes while no world runs (a
+// load), unless the change can't wait (joining someone's game, which loads their ship next).
+static bool WorldPresent() { uint8_t* m = g_pWorldMgr ? *(uint8_t**)g_pWorldMgr : nullptr; return m && *(uint32_t*)(m + 0x54) != 0; }
+void SimRateSync() {
+    static int failed; static bool wasBetween;
+    bool now = false; int want = OnlineTargetRate(&now);
+#ifdef DIAG
+    { extern int g_diagRate; if (g_diagRate >= 30 && g_diagRate <= 240) { want = g_diagRate; now = true; } }
+#endif
+    if (want < 30 || want > 240) want = g_ownRate;
+    bool between = !WorldPresent();
+    if (between != wasBetween) { wasBetween = between; Log(between ? "World: none (a load or the menus)" : "World: running"); }
+    OnlineWorldSeen(between);
+    if (want != g_activeRate && want != failed && (now || between)) {
+        if (SimSetRate(want)) OnlineRateChanged(want);
+        else { failed = want; Log("Game updates: could not switch to %d a second", want); }
+    }
+    g_drawEveryPass = t_drawGo && SmoothWanted();
 }
 
 bool ApplyPatches(HMODULE exe) {
@@ -881,7 +947,14 @@ bool ApplyPatches(HMODULE exe) {
     if (cfg.frameRate == 30) PutJmp(0x4abce0, (void*)Stub_WeaponReady);
 #endif
     if (cfg.frameRate == 30) Log("Frame rate left at the original 30");
-    else if (g_gfxPatched && PatchSim(cfg.frameRate)) { g_simPatched = true; g_activeRate = cfg.frameRate; Log("Simulation and rendering set to %d Hz", g_activeRate); PatchCameraTracks(); }
+    else if (g_gfxPatched && PatchSim(cfg.frameRate)) { g_simPatched = true; g_activeRate = g_ownRate = cfg.frameRate; Log("Simulation and rendering set to %d Hz", g_activeRate); PatchCameraTracks(); }
+    if (g_build == 9 && g_gfxPatched) {
+        static const uint8_t gate[20] = { 0x8b,0x8e,0x18,0x01,0,0, 0x3b,0xcf, 0x75,0x0a, 0x8b,0x96,0x1c,0x01,0,0, 0x3b,0xd3, 0x74,0x23 };
+        uint8_t* at = (uint8_t*)(0x6e2997 + g_delta);
+        if (!memcmp(at, gate, sizeof gate)) { t_drawGo = 0x6e29ab + g_delta; t_drawSkip = 0x6e29ce + g_delta;
+            uint8_t b[20]; memset(b, 0x90, sizeof b); b[0] = 0xe9; *(int32_t*)(b + 1) = (int32_t)((uintptr_t)Stub_DrawGate - ((uintptr_t)at + 5)); Poke((uintptr_t)at, b, sizeof b); }
+        else Log("Smoothed frames unavailable (code does not match)");
+    }
     else if (!g_status[0]) snprintf(g_status, sizeof g_status, "Frame rate left at 30: %s", g_why);
     return g_gfxPatched;
 }

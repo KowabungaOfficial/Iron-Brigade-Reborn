@@ -39,7 +39,15 @@ struct Settings {
     int   vulkan = 1;           // draw through DXVK (Direct3D 9 on Vulkan) from the dxvk folder (default); off: Windows' Direct3D 9. Next start.
 };
 extern Settings cfg;
-extern int   g_activeRate;       // rate actually patched in this run (30 = untouched)
+extern int   g_activeRate;       // the game's updates per second right now (30 = untouched; online: the host's)
+extern int   g_ownRate;          // this player's own frame rate in this run (what they see at most, also online)
+bool SimSetRate(int rate);       // the game's thread only
+void SimRateSync();              // the game's thread: switch to the rate this game should run at
+int  OnlineTargetRate(bool* now); // the rate this game should update at online (0: its own); now: switch at once, not at the next load
+bool OnlineTogether();           // in an online game with other players
+void OnlineWorldSeen(bool between);
+void OnlineRateChanged(int rate);
+extern "C" uint8_t g_drawEveryPass;   // the game draws a frame on every pass of its loop, not only after an update
 extern bool  g_exeOk, g_simPatched, g_gfxPatched;
 extern char  g_status[256];
 extern uintptr_t g_delta;        // ASLR slide

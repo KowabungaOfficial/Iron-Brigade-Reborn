@@ -3,6 +3,7 @@
 #include "imgui.h"
 #include "imgui_impl_dx9.h"
 #include "taa.h"
+#include "smooth.h"
 
 typedef HRESULT (WINAPI *CreateDevice_t)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
 typedef HRESULT (WINAPI *Reset_t)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
@@ -242,7 +243,8 @@ static void DrawPanel() {
         static const int rates[] = { 30, 60, 90, 120, 144, 165, 240 }; char cur[32]; snprintf(cur, sizeof cur, "%d%s", cfg.frameRate, cfg.frameRate == 30 ? " (original)" : "");
         if (ImGui::BeginCombo("Frame rate", cur)) { for (int r : rates) { char t[32]; snprintf(t, sizeof t, "%d%s", r, r == 30 ? " (original)" : ""); if (ImGui::Selectable(t, r == cfg.frameRate)) { cfg.frameRate = r; s_dirty = true; } } ImGui::EndCombo(); }
         Tip("Runs gameplay, animation, physics and camera at this rate. Match it to your monitor.");
-        if (cfg.frameRate != g_activeRate) ImGui::TextColored(ImVec4(1, .8f, .3f, 1), "Restart the game to switch from %d to %d.", g_activeRate, cfg.frameRate);
+        if (cfg.frameRate != g_ownRate) ImGui::TextColored(ImVec4(1, .8f, .3f, 1), "Restart the game to switch from %d to %d.", g_ownRate, cfg.frameRate);
+
         Native("VSync", 0x144, "Stops tearing. Works in fullscreen and in a borderless window.");
         Check("Show frame rate in the corner", &cfg.showFps);
 
@@ -377,14 +379,18 @@ static void Measure() {
     static int fr = 0; fr += 1; if (b_skip) { Log("  bench: %.1f fps, %.1f updates/s, %ld draws", g_fps, g_tps, b_draws); } b_draws = 0;
 #endif
     sinceLog += s; if (sinceLog >= 10) { sinceLog = 0; Log("%.1f fps, %.1f updates/s", g_fps, g_tps); }
+
 }
 // While no world is running (title screen, videos, loading) nothing paces the frames, so they would be drawn as fast as
 // the card allows, a thousand or more a second. Hold them at the chosen rate there too.
-static void PaceIdle() {
+// Online, the game updates at the host's rate. A player whose own frame rate is lower still sees only their own: frames
+// are held at it, and the game catches up the updates in between before drawing the next one (as on a slow frame).
+static void PaceFrames() {
     static LARGE_INTEGER fq, next; LARGE_INTEGER now;
-    if (!g_simPatched || g_activeRate <= 0 || g_tps >= 1.0f) { next.QuadPart = 0; return; }   // g_tps: world updates per second, from Measure
+    bool smooth = g_drawEveryPass; int rate = smooth || g_ownRate < g_activeRate ? g_ownRate : g_activeRate; bool world = g_tps >= 1.0f;   // g_tps: world updates per second, from Measure
+    if (!g_simPatched || rate <= 0 || (world && !smooth && rate >= g_activeRate)) { next.QuadPart = 0; return; }
     if (!fq.QuadPart) QueryPerformanceFrequency(&fq);
-    QueryPerformanceCounter(&now); const LONGLONG period = fq.QuadPart / g_activeRate;
+    QueryPerformanceCounter(&now); const LONGLONG period = fq.QuadPart / rate;
     if (!next.QuadPart || now.QuadPart - next.QuadPart > period * 4) { next.QuadPart = now.QuadPart + period; return; }
     while (now.QuadPart < next.QuadPart) { if (next.QuadPart - now.QuadPart > fq.QuadPart / 700) Sleep(1); else YieldProcessor(); QueryPerformanceCounter(&now); }
     next.QuadPart += period;
@@ -427,8 +433,8 @@ static HRESULT WINAPI Hook_Present(IDirect3DDevice9* d, const RECT* a, const REC
         } else s_qn = 0;
         LeaveCriticalSection(&s_cs); bb->Release();
     }
-    TaaPresent(s_w, s_h);
-    PaceIdle();
+    TaaPresent(s_w, s_h); SmoothPresent();
+    PaceFrames();
     return o_Present(d, a, b, w, r);
 }
 static void LogMode(const char* what, const D3DPRESENT_PARAMETERS* p) {
@@ -633,22 +639,22 @@ static void SyncShaders(IDirect3DDevice9* d) {
 #define TAA TaaDraw taa(d); if (taa.resolved) SyncShaders(d)
 static HRESULT WINAPI Hook_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) {
     Reentry re(81); if (re.again) return ((DrawP_t)s_real[81])(d, t, a, b);
-    if (SkipSmoke(d)) return D3D_OK; DIM; TAA; TRACE("DP", b); return o_DrawP(d, t, a, b); }
+    if (SkipSmoke(d)) return D3D_OK; DIM; SmoothDraw sm(d, 1, t, a, b); TAA; TRACE("DP", b); return o_DrawP(d, t, a, b); }
 static HRESULT WINAPI Hook_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) {
     Reentry re(82); if (re.again) return ((DrawIP_t)s_real[82])(d, t, a, b, c, e, f);
-    if (SkipSmoke(d)) return D3D_OK; DIM; TAA; TRACE("DIP", f); return o_DrawIP(d, t, a, b, c, e, f); }
+    if (SkipSmoke(d)) return D3D_OK; DIM; SmoothDraw sm(d, t | 2 << 8, (uint32_t)a, b, c, e, f); TAA; TRACE("DIP", f); return o_DrawIP(d, t, a, b, c, e, f); }
 static HRESULT WINAPI Hook_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) {
     Reentry re(83); if (re.again) return ((DrawPUP_t)s_real[83])(d, t, a, b, c);
-    if (SkipSmoke(d)) return D3D_OK; DIM; TAA; TRACE("DPUP", c); return o_DrawPUP(d, t, a, b, c); }
+    if (SkipSmoke(d)) return D3D_OK; DIM; SmoothDraw sm(d, t | 3 << 8, a, c); TAA; TRACE("DPUP", c); return o_DrawPUP(d, t, a, b, c); }
 static HRESULT WINAPI Hook_DrawIPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b, UINT c, const void* e, D3DFORMAT f, const void* g, UINT h) {
     Reentry re(84); if (re.again) return ((DrawIPUP_t)s_real[84])(d, t, a, b, c, e, f, g, h);
-    if (SkipSmoke(d)) return D3D_OK; DIM; TAA; TRACE("DIPUP", c); return o_DrawIPUP(d, t, a, b, c, e, f, g, h); }
+    if (SkipSmoke(d)) return D3D_OK; DIM; SmoothDraw sm(d, t | 4 << 8, a, b, c, h); TAA; TRACE("DIPUP", c); return o_DrawIPUP(d, t, a, b, c, e, f, g, h); }
 
 static HRESULT WINAPI Hook_CreateVS(IDirect3DDevice9* d, const DWORD* f, void** out) {
     Reentry re(91); if (re.again) return ((CreateShader_t)s_real[91])(d, f, out);
     void* tmp; const void* c = ShadowResShader(f, tmp); HRESULT h = o_CreateVS(d, (const DWORD*)c, out); free(tmp);
     if (SUCCEEDED(h) && out && *out && s_grassN < 256 && Names(f, "g_vInstanceParams") && Names(f, "g_vTerrainInfluence")) s_grassVS[s_grassN++] = *out;
-    if (SUCCEEDED(h) && out && *out) TaaShaderCreated(f, *out, true);
+    if (SUCCEEDED(h) && out && *out) { TaaShaderCreated(f, *out, true); SmoothShaderCreated((const DWORD*)c, *out); }
 #ifdef DIAG
     if (SUCCEEDED(h) && out && *out) { LogNames(f, "VS", *out); KeepNames(f, *out, true); }
 #endif

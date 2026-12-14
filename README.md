@@ -241,7 +241,11 @@ on your network.
 `203.0.113.5:28650`) and press **Join**, or press **Find games** for the world list and the games on your network.
 From there it is the game's own co-op: the host picks the mission and everyone readies up.
 
-- Everyone needs the mod and should use the same frame rate (or 30, the original), or the games drift out of step.
+- Everyone needs the mod (3.5.3 or later). Each player keeps their own frame rate and screen size. The game's simulation
+  has to stay step for step between players, so with other players in a game every game updates 60 times a second;
+  a player whose frame rate is higher still sees their own, each frame placed between the last two updates. The
+  host's ship keeps the host's own rate until the first mission after someone joins. Playing alone, the game runs at
+  your own frame rate as always. On the Steam setting, everyone still needs the same frame rate.
 - The world list and invite codes go through public [Nostr](https://nostr.com/) relays, and P2P connections through
   [iroh](https://www.iroh.computer/) (with its public relays when a direct path can't be found), the same way as in
   Decksplash Revived. Only the game's lobby details are published: the host's name, the mission settings and how to
@@ -312,6 +316,10 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.5.3**
+- Online co-op no longer needs everyone at the same frame rate. Players with other players in their game all update the game 60 times a second (the game's simulation has to stay step for step between players), and a player whose frame rate is higher still sees their own: the game draws frames between updates, with every model, bone and the camera placed between the last two updates (smoothed frames). A player at 60 or below just sees their own rate. Smoothing turns itself off where it can't help: at or below 60 fps, or when the screen shows no more frames than there are updates. In testing, a host at 120 fps and a player set to 240 fps (on a 120 Hz screen) stayed in step through two whole missions, both drawing 120 fps. Different screen sizes and shapes were already fine.
+- The rate changes only while a level loads, so nothing on the host's ship slows down when someone joins: the ship keeps the host's rate until the first mission, and a player who joins takes that rate for the ship. When the others leave, the host goes back to their own rate at the next load. Playing alone, the game runs at your own frame rate as always. On the Steam setting, everyone still needs the same frame rate.
 
 **3.5.2**
 - Fixed: Draw distance above 100% did nothing in many missions, and Object detail only raised model detail, not materials. The game takes each of these from three places (its settings file, the level and the current scene) and goes by the smallest; the mod only raised the first one. Many missions lower the scene's value (the Swamp asks for 80% draw distance), so that lower value still won. The mod now raises the smallest and sets all three to it. In testing on the Swamp, bushes and plants on the far hill kept their full materials at Object detail 400% instead of turning into flat dark shapes.
