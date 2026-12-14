@@ -1,4 +1,4 @@
-IRON BRIGADE REBORN 3.5.1
+IRON BRIGADE REBORN 3.5.2
 =========================
 
 INSTALL
@@ -100,6 +100,7 @@ TAA (DISPLAY SETTINGS, OFF BY DEFAULT)
 THE SLIDERS (100 = the game's original)
 - Draw distance: higher keeps smaller objects visible further away.
 - Object detail: higher keeps full-detail models and materials further away.
+  At the maximum (400), every model is drawn in full at any distance.
 - Shadow distance: higher makes the sun cast shadows further away. Shadows
   near you stay exactly as sharp as before.
 - Grass: how much grass there is. 0 turns grass off, 100 is the original.

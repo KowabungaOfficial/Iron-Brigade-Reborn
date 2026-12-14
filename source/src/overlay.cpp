@@ -298,7 +298,7 @@ static void DrawPanel() {
           if (ImGui::BeginCombo("Shadow quality", sq[q])) { for (int i = 0; i < 2; i++) if (ImGui::Selectable(sq[i], i == q)) { cfg.shadowRes = i; s_dirty = true; } ImGui::EndCombo(); }
           Tip("High draws the sun's shadows on a map twice as fine (2432 instead of 1216 texels across per cascade), which shows most in distant shadows. Takes effect the next time the game starts."); }
         Mult("Draw distance", &cfg.drawDistance, .5f, 4, "How far away smaller objects stay visible. Higher shows more in the distance.");
-        Mult("Object detail", &cfg.lodDistance, .5f, 4, "How far away models and materials keep their full detail. Higher is more detailed.");
+        Mult("Object detail", &cfg.lodDistance, .5f, 4, "How far away models and materials keep their full detail. At the maximum, every model is drawn in full at any distance.");
         Mult("Grass", &cfg.grass, 0, 1, "How much grass is drawn. 0% turns it off.");
         { static const char* gd[] = { "Original", "Far (176 units)", "Very far (336 units)", "Maximum (496 units)" }; int g = cfg.grassReach < 0 || cfg.grassReach > 3 ? 0 : cfg.grassReach;
           if (ImGui::BeginCombo("Grass distance", gd[g])) { for (int i = 0; i < 4; i++) if (ImGui::Selectable(gd[i], i == g)) { cfg.grassReach = i; s_dirty = true; } ImGui::EndCombo(); }
