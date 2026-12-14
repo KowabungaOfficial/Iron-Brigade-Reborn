@@ -457,6 +457,12 @@ static void DiagPump() {
             if (!strcmp(k, "grassreach")) cfg.grassReach = i; else if (!strcmp(k, "grass")) cfg.grass = v; else if (!strcmp(k, "bloom")) cfg.bloomStrength = v;
             else if (!strcmp(k, "fog")) cfg.fog = i; else if (!strcmp(k, "shadowres")) cfg.shadowRes = i; else if (!strcmp(k, "ssaa")) cfg.ssaa = i; else if (!strcmp(k, "taa")) cfg.taa = i;
             else if (!strcmp(k, "smoke")) cfg.smoke = i; else if (!strcmp(k, "grade")) cfg.colorGrade = i; else if (!strcmp(k, "dof")) cfg.dof = i;
+            else if (!strcmp(k, "vignette")) cfg.vignette = i; else if (!strcmp(k, "aniso")) cfg.anisotropy = i; else if (!strcmp(k, "fps")) cfg.showFps = i;
+            else if (!strcmp(k, "icons")) cfg.buttonIcons = i; else if (!strcmp(k, "grassbright")) cfg.grassBright = i; else if (!strcmp(k, "preset")) ApplyPreset(i);
+            else if (!strcmp(k, "borderless")) DisplaySetBorderless(i != 0);
+            else if (!strcmp(k, "fov")) { if (uint8_t* p = Profile()) { extern void FovChosen(float); float a = 16.f / 9; *(float*)(p + 0x160) = (float)(2.0 * atan(tan(v * M_PI / 360.0) / a) * 180.0 / M_PI); FovChosen(*(float*)(p + 0x160)); InterlockedExchange(&g_requestSaveOptions, 1); } }
+            else if (!strcmp(k, "fxaa") || !strcmp(k, "ssao") || !strcmp(k, "shadows") || !strcmp(k, "gamebloom")) {   // the game's own options
+                int off = k[0] == 'f' ? 0x15b : k[1] == 's' ? 0x15a : k[0] == 's' ? 0x159 : 0x15c; if (uint8_t* p = Profile()) { p[off] = (uint8_t)i; InterlockedExchange(&g_requestSaveOptions, 1); } }
             else if (!strcmp(k, "taasharp")) cfg.taaSharp = i; else if (!strcmp(k, "taadebug")) { extern int g_taaDebug; g_taaDebug = i; } else if (!strcmp(k, "rate")) cfg.frameRate = i;
             else if (!strcmp(k, "shadow")) cfg.shadowDistance = v; else if (!strcmp(k, "draw")) cfg.drawDistance = v; else if (!strcmp(k, "lod")) cfg.lodDistance = v;
             Log("cmd cfg %s = %g", k, v); }
@@ -688,6 +694,19 @@ const void* ShadowResShader(const void* code, void*& tmp) {
 static float* s_pCascadeEnd; static float s_cascadeEnd = 0;
 static inline float Min3(float a, float b, float c) { float m = a < b ? a : b; return m < c ? m : c; }
 #define FL(o) (*(float*)(f + (o)))
+// Models have simpler versions for the distance, and the engine has a switch for each of its 15 kinds of object that
+// turns that on (engine + 0xcc, one byte each; levels can set them with game.SetMeshLODForType). Even at four times the
+// distance, larger pieces such as walls and bridges still switch to their simpler version within sight. With Object detail
+// at its maximum, the switches are held off, so every model is drawn in full; lowering it gives back what the game had.
+static void FullDetailModels(bool on) {
+    static uint8_t saved[15]; static bool held[15];
+    uint8_t* e = Engine(); if (!e) return;
+    for (int i = 0; i < 15; i++) {
+        uint8_t& b = e[0xcc + i];
+        if (on) { if (b) { saved[i] = b; held[i] = true; b = 0; } }
+        else if (held[i]) { if (!b) b = saved[i]; held[i] = false; }
+    }
+}
 extern "C" void __cdecl ApplyFrameOverrides(uint8_t*, uint8_t* f) {
     uint8_t* fl = f + 0x41c;                       // per-frame feature flags
 #ifdef BENCH
@@ -700,14 +719,17 @@ extern "C" void __cdecl ApplyFrameOverrides(uint8_t*, uint8_t* f) {
     if (!cfg.vignette) { *(uint32_t*)(f + 0x3c8) = 0x2e; FL(0x3bc) = FL(0x3c0) = FL(0x3c4) = 1.0f; }
     if (cfg.bloomStrength != 1.0f) FL(0x358) *= cfg.bloomStrength;
     // The game's own quality scales (detailCullingScale, shaderLODScale, meshLODBias, ambmeshDensityScale in
-    // Data/Config/BuddhaDefault.cfg). The game combines its settings file, the level and the current scene for each one;
-    // ours multiplies the result, so a level or cutscene that lowers one still does, just from a higher starting point.
-    if (cfg.drawDistance != 1.0f) FL(0x134) *= cfg.drawDistance;   // an object stays while (its size on screen x this) is big enough
-    if (cfg.lodDistance != 1.0f) {
-        FL(0x138) *= cfg.lodDistance;                                // full materials: same rule
-        float m = Min3(FL(0x144), FL(0x158), FL(0x3ec)) * cfg.lodDistance;   // model detail: distance is divided by the smallest
-        FL(0x144) = FL(0x158) = FL(0x3ec) = m;
+    // Data/Config/BuddhaDefault.cfg). Each comes three times (settings file, level, current scene) and the game goes by
+    // the smallest of the three, so the smallest is what gets multiplied, and all three are set to the result. A level or
+    // scene that lowers one (many missions ask for 0.8 detail culling) still does, just from a higher starting point.
+    if (cfg.drawDistance != 1.0f) {      // an object stays while (its size on screen x this) is big enough
+        float c = Min3(FL(0x134), FL(0x148), FL(0x3dc)) * cfg.drawDistance; FL(0x134) = FL(0x148) = FL(0x3dc) = c;
     }
+    if (cfg.lodDistance != 1.0f) {
+        float h = Min3(FL(0x138), FL(0x14c), FL(0x3e0)) * cfg.lodDistance; FL(0x138) = FL(0x14c) = FL(0x3e0) = h;   // full materials: same rule
+        float m = Min3(FL(0x144), FL(0x158), FL(0x3ec)) * cfg.lodDistance; FL(0x144) = FL(0x158) = FL(0x3ec) = m;   // model detail: distance is divided by the smallest
+    }
+    FullDetailModels(cfg.lodDistance > 3.99f);
     if (cfg.grass < 1.0f) {                                          // grass uses the smallest of three
         float g = Min3(FL(0x140), FL(0x154), FL(0x3e8)) * cfg.grass;
         FL(0x140) = FL(0x154) = FL(0x3e8) = g;

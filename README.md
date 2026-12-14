@@ -58,7 +58,7 @@ Features
   cascade instead of 1216), which shows most in distant shadows. It takes effect when the game next starts.
 - **Smoke and dust:** a switch for the smoke and dust clouds (smoke over fires and in the sky, dust from the trench
   and explosions). Fire, sparks and flashes stay.
-- **Distance and detail:** draw distance and object detail up to 400%, shadow distance up to 300%.
+- **Distance and detail:** draw distance and object detail up to 400% (at 400%, every model is drawn in full at any distance), shadow distance up to 300%.
   They scale the game's own settings, so 100 is the original.
 - **Grass:** 0 to 100% sets how much grass there is, and Grass Distance how far it reaches:
   Original, or all grass out to 176, 336 or 496 units around you (Far, Very Far, Maximum).
@@ -312,6 +312,10 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.5.2**
+- Fixed: Draw distance above 100% did nothing in many missions, and Object detail only raised model detail, not materials. The game takes each of these from three places (its settings file, the level and the current scene) and goes by the smallest; the mod only raised the first one. Many missions lower the scene's value (the Swamp asks for 80% draw distance), so that lower value still won. The mod now raises the smallest and sets all three to it. In testing on the Swamp, bushes and plants on the far hill kept their full materials at Object detail 400% instead of turning into flat dark shapes.
+- New: with Object detail at its maximum (400%), every model is drawn in its full-detail version at any distance. Walls, bridges and other large pieces used to switch to simpler versions within sight even at 400%, which shows as pop-in when you drive towards them. Any lower setting leaves the game's simpler distant versions as they were. In testing at 4K on Vulkan, the game held its 120 fps cap with it on or off.
 
 **3.5.1**
 - Fixed: with Vulkan on, TAA and TAA Sharpness did nothing. The TAA passes ran (and cost frame rate), but the game kept showing its own picture. After the TAA pass, DXVK puts the game's drawing state back without going through the mod, so the mod lost track of where to hand the TAA picture to the game. TAA and its sharpening now look the same on Vulkan as on Direct3D 9: in testing, sharpness 100 made fine detail about 1.8 times as crisp as sharpness 0 on both.
