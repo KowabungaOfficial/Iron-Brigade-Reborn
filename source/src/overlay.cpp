@@ -392,6 +392,7 @@ static void PaceIdle() {
 #ifdef DIAG
 static void TracePresent();
 #endif
+static void SyncShaders(IDirect3DDevice9* d);
 static HRESULT WINAPI Hook_Present(IDirect3DDevice9* d, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
     Reentry re(17); if (re.again) return ((Present_t)s_real[17])(d, a, b, w, r);
 #ifdef DIAG
@@ -421,6 +422,7 @@ static HRESULT WINAPI Hook_Present(IDirect3DDevice9* d, const RECT* a, const REC
             float scale = s_h / 1080.f; if (scale < 1) scale = 1; ImGui::GetStyle().FontScaleMain = scale;
             DrainInput(); ImGui_ImplDX9_NewFrame(); ImGui::NewFrame(); if (join) SplitJoinDraw((float)s_w, (float)s_h); if (s_open) DrawPanel(); DrawHud(); ImGui::Render();
             if (SUCCEEDED(d->BeginScene())) { ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData()); d->EndScene(); }
+            SyncShaders(d); ResyncSamplers(d);    // the panel puts the game's state back with a state block, which DXVK does without the hooks
             d->SetRenderState(D3DRS_SRGBWRITEENABLE, srgb); if (rt) { d->SetRenderTarget(0, rt); rt->Release(); } d->SetDepthStencilSurface(z); if (z) z->Release(); d->SetViewport(&vp);
         } else s_qn = 0;
         LeaveCriticalSection(&s_cs); bb->Release();

@@ -282,7 +282,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID) {
         char old[MAX_PATH]; snprintf(old, sizeof old, "%s\\GraphicsPlus.ini", s_dir); MoveFileA(old, s_ini);
         snprintf(old, sizeof old, "%s\\GraphicsPlus.log", s_dir); DeleteFileA(old);
     }
-    DeleteFileA(s_log); Log("Iron Brigade Reborn 3.5.0"); LoadSettings(); SplitSettings(); RendererEarly();
+    DeleteFileA(s_log); Log("Iron Brigade Reborn 3.5.1"); LoadSettings(); SplitSettings(); RendererEarly();
 #ifdef DIAG
     AddVectoredExceptionHandler(1, CrashLog);
     { HMODULE crt = GetModuleHandleA("msvcr90.dll"); if (crt) { o_abort = (void(__cdecl*)())GetProcAddress(crt, "abort"); o_purecall = (int(__cdecl*)())GetProcAddress(crt, "_purecall"); }

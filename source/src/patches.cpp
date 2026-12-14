@@ -457,7 +457,7 @@ static void DiagPump() {
             if (!strcmp(k, "grassreach")) cfg.grassReach = i; else if (!strcmp(k, "grass")) cfg.grass = v; else if (!strcmp(k, "bloom")) cfg.bloomStrength = v;
             else if (!strcmp(k, "fog")) cfg.fog = i; else if (!strcmp(k, "shadowres")) cfg.shadowRes = i; else if (!strcmp(k, "ssaa")) cfg.ssaa = i; else if (!strcmp(k, "taa")) cfg.taa = i;
             else if (!strcmp(k, "smoke")) cfg.smoke = i; else if (!strcmp(k, "grade")) cfg.colorGrade = i; else if (!strcmp(k, "dof")) cfg.dof = i;
-            else if (!strcmp(k, "taasharp")) cfg.taaSharp = i; else if (!strcmp(k, "rate")) cfg.frameRate = i;
+            else if (!strcmp(k, "taasharp")) cfg.taaSharp = i; else if (!strcmp(k, "taadebug")) { extern int g_taaDebug; g_taaDebug = i; } else if (!strcmp(k, "rate")) cfg.frameRate = i;
             else if (!strcmp(k, "shadow")) cfg.shadowDistance = v; else if (!strcmp(k, "draw")) cfg.drawDistance = v; else if (!strcmp(k, "lod")) cfg.lodDistance = v;
             Log("cmd cfg %s = %g", k, v); }
         else if (!strcmp(op, "online")) { extern void OnlineTest(const char*); OnlineTest(line); }
