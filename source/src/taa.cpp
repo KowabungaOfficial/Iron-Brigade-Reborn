@@ -20,7 +20,10 @@
 //     before the menus and HUD are drawn), reading the large picture through the filter that scales it. That keeps
 //     its two pictures at screen size: the game is a 32-bit program and two pictures at the supersampled size (265 MB
 //     at 4K with 4x) would not fit next to its own.
-// The shader is compiled when first needed with Windows' own d3dcompiler_47.dll.
+//   * TAA Sharpness (0 to 100, 0 = none): a second pass sharpens the result the way AMD's contrast adaptive sharpening
+//     does, less where the picture already has strong contrast. It writes a third picture that only the game reads:
+//     the history stays unsharpened, so sharpening never builds up from frame to frame.
+// The shaders are compiled when first needed with Windows' own d3dcompiler_47.dll.
 #include "common.h"
 #include <d3d9.h>
 #include <d3dcompiler.h>
@@ -75,7 +78,8 @@ static float s_jx, s_jy;                                 // this frame's offset,
 static int s_seq;
 static bool s_haveM, s_havePos, s_prevOk, s_didResolve; static float s_M[16], s_Mp[16], s_pos[3], s_posp[3];
 static IDirect3DTexture9* s_tex[2]; static int s_cur; static UINT s_texW, s_texH; static D3DFORMAT s_texF;
-static IDirect3DPixelShader9* s_ps9; static IDirect3DStateBlock9* s_sb; static bool s_failed; static IDirect3DDevice9* s_dev;
+static IDirect3DTexture9* s_sharpTex;                    // the sharpened picture the game reads (TAA Sharpness above 0)
+static IDirect3DPixelShader9* s_ps9; static IDirect3DPixelShader9* s_psSharp; static IDirect3DStateBlock9* s_sb; static bool s_failed; static IDirect3DDevice9* s_dev;
 static bool s_wasOn;
 
 void TaaSetVS(void* v) { s_curVs = cfg.taa ? Lookup(v, true) : nullptr; }
@@ -86,6 +90,7 @@ void TaaSetDS(void* s) {
 }
 void TaaDeviceLost() {
     for (auto& t : s_tex) if (t) { t->Release(); t = nullptr; }
+    if (s_sharpTex) { s_sharpTex->Release(); s_sharpTex = nullptr; }
     if (s_sb) { s_sb->Release(); s_sb = nullptr; }
     s_texW = s_texH = 0; s_prevOk = false;
 }
@@ -128,18 +133,44 @@ static const char kHlsl[] =
 "  return lerp(c, hi, w);\n"
 "}\n";
 
+// Contrast adaptive sharpening on the cross of 5 pixels around each one. The scene picture (before the composite) holds
+// HDR colour as RGB divided by alpha: it is unpacked and squeezed into 0..1 to sharpen, then packed the same way again.
+static const char kSharpHlsl[] =
+"sampler2D sSrc : register(s0);\n"
+"float4 cPx : register(c0); float4 cSh : register(c1);\n"     // cSh.x: peak (negative), cSh.y: 1 = the packed scene picture
+"float4 T(float2 uv) { return tex2Dlod(sSrc, float4(uv, 0, 0)); }\n"
+"float3 In(float4 p) { if (cSh.y < 0.5) return p.rgb; float3 c = p.rgb / max(p.a, 1.0 / 64); return c / (1 + max(max(c.r, c.g), c.b)); }\n"
+"float4 main(float2 uv : TEXCOORD0) : COLOR0 {\n"
+"  float2 dx = float2(cPx.x, 0), dy = float2(0, cPx.y);\n"
+"  float4 p = T(uv);\n"
+"  float3 c = In(p), n = In(T(uv - dy)), s = In(T(uv + dy)), w = In(T(uv - dx)), e = In(T(uv + dx));\n"
+"  float3 mn = min(c, min(min(n, s), min(w, e))), mx = max(c, max(max(n, s), max(w, e)));\n"
+"  float3 amp = sqrt(saturate(min(mn, 1 - mx) / max(mx, 1.0 / 256)));\n"
+"  float3 wt = amp * cSh.x;\n"
+"  float3 r = saturate((c + (n + s + w + e) * wt) / (1 + 4 * wt));\n"
+"  if (cSh.y < 0.5) return float4(r, p.a);\n"
+"  r = r / (1 - min(max(max(r.r, r.g), r.b), 0.995));\n"
+"  float k = max(max(max(r.r, r.g), r.b), 1);\n"
+"  return float4(r / k, 1 / k);\n"
+"}\n";
+
+static IDirect3DPixelShader9* CompileOne(IDirect3DDevice9* d, pD3DCompile comp, const char* src, size_t len, const char* name) {
+    ID3DBlob *code = nullptr, *err = nullptr; IDirect3DPixelShader9* ps = nullptr;
+    HRESULT h = comp(src, len, name, nullptr, nullptr, "main", "ps_3_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);
+    if (FAILED(h) || !code) { Log("TAA unavailable: the %s shader did not compile (%08lx) %s", name, (unsigned long)h, err ? (const char*)err->GetBufferPointer() : ""); if (err) err->Release(); return nullptr; }
+    if (err) err->Release();
+    h = d->CreatePixelShader((const DWORD*)code->GetBufferPointer(), &ps); code->Release();
+    if (FAILED(h) || !ps) { Log("TAA unavailable: CreatePixelShader failed for %s (%08lx)", name, (unsigned long)h); return nullptr; }
+    return ps;
+}
 static bool Compile(IDirect3DDevice9* d) {
     if (s_ps9) return true; if (s_failed) return false;
     s_failed = true;
     HMODULE m = LoadLibraryA("d3dcompiler_47.dll"); if (!m) m = LoadLibraryA("d3dcompiler_46.dll"); if (!m) m = LoadLibraryA("d3dcompiler_43.dll");
     pD3DCompile comp = m ? (pD3DCompile)GetProcAddress(m, "D3DCompile") : nullptr;
     if (!comp) { Log("TAA unavailable: Windows' shader compiler (d3dcompiler_47.dll) was not found"); return false; }
-    ID3DBlob *code = nullptr, *err = nullptr;
-    HRESULT h = comp(kHlsl, sizeof kHlsl - 1, "taa", nullptr, nullptr, "main", "ps_3_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);
-    if (FAILED(h) || !code) { Log("TAA unavailable: the shader did not compile (%08lx) %s", (unsigned long)h, err ? (const char*)err->GetBufferPointer() : ""); if (err) err->Release(); return false; }
-    if (err) err->Release();
-    h = d->CreatePixelShader((const DWORD*)code->GetBufferPointer(), &s_ps9); code->Release();
-    if (FAILED(h) || !s_ps9) { Log("TAA unavailable: CreatePixelShader failed (%08lx)", (unsigned long)h); s_ps9 = nullptr; return false; }
+    s_ps9 = CompileOne(d, comp, kHlsl, sizeof kHlsl - 1, "taa"); if (!s_ps9) return false;
+    s_psSharp = CompileOne(d, comp, kSharpHlsl, sizeof kSharpHlsl - 1, "sharpen");    // without it TAA still works, unsharpened
     s_failed = false; Log("TAA ready"); return true;
 }
 
@@ -163,6 +194,8 @@ static bool Ensure(IDirect3DDevice9* d, UINT w, UINT h, D3DFORMAT f) {
         for (auto& t : s_tex) if (FAILED(d->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, f, D3DPOOL_DEFAULT, &t, nullptr))) { TaaDeviceLost(); Log("TAA: no room for its %ux%u pictures", w, h); return false; }
         s_texW = w; s_texH = h; s_texF = f; s_prevOk = false; Log("TAA at %ux%u", w, h);
     }
+    if (cfg.taaSharp > 0 && s_psSharp && !s_sharpTex && FAILED(d->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, f, D3DPOOL_DEFAULT, &s_sharpTex, nullptr))) {
+        s_sharpTex = nullptr; static bool told; if (!told) { told = true; Log("TAA: no room for the sharpened picture: TAA Sharpness has no effect"); } }
     if (!s_sb && FAILED(d->CreateStateBlock(D3DSBT_ALL, &s_sb))) { s_sb = nullptr; return false; }
     return true;
 }
@@ -210,13 +243,26 @@ static IDirect3DTexture9* Resolve(IDirect3DDevice9* d, IDirect3DTexture9* src, I
     d->SetPixelShaderConstantF(0, &c[0][0], 7);
     struct V { float x, y, z, w, u, v; } q[4] = { { -.5f, -.5f, 0, 1, 0, 0 }, { W - .5f, -.5f, 0, 1, 1, 0 }, { -.5f, H - .5f, 0, 1, 0, 1 }, { W - .5f, H - .5f, 0, 1, 1, 1 } };
     d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(V));
+    IDirect3DTexture9* show = dst;
+    if (cfg.taaSharp > 0 && s_psSharp && s_sharpTex) {        // sharpen into the picture the game reads; the history stays as it is
+        IDirect3DSurface9* so = nullptr;
+        if (SUCCEEDED(s_sharpTex->GetSurfaceLevel(0, &so))) {
+            d->SetRenderTarget(0, so); d->SetPixelShader(s_psSharp); d->SetTexture(0, dst);
+            for (DWORD i = 1; i < 3; i++) d->SetTexture(i, nullptr);
+            d->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT); d->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+            float sh = cfg.taaSharp > 100 ? 1.f : cfg.taaSharp / 100.f, k[2][4] = { { 1.f / W, 1.f / H, 0, 0 }, { -1.f / (8.f - 3.f * sh), scaled ? 0.f : 1.f, 0, 0 } };
+            d->SetPixelShaderConstantF(0, &k[0][0], 2);
+            d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(V));
+            so->Release(); show = s_sharpTex;
+        }
+    }
     s_sb->Apply();
     for (DWORD i = 0; i < 4; i++) { d->SetRenderTarget(i, rt[i]); if (rt[i]) rt[i]->Release(); }
     d->SetDepthStencilSurface(ds); if (ds) ds->Release(); out->Release();
     // next frame blends with this result
     memcpy(s_Mp, s_M, sizeof s_M); if (s_havePos) memcpy(s_posp, s_pos, sizeof s_pos);
     s_prevOk = true; s_didResolve = true; s_cur ^= 1;
-    return dst;
+    return show;
 }
 
 // ------------------------------------------------------------ every draw

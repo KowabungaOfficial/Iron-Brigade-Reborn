@@ -1,4 +1,4 @@
-IRON BRIGADE REBORN 3.4.0
+IRON BRIGADE REBORN 3.4.1
 =========================
 
 INSTALL
@@ -19,7 +19,8 @@ Help & Options > Settings & Controls
   and GRAPHICS OPTIONS, all on one page.
 - FOV: the slider's right end is 120 degrees.
   Above the default 79 the reticle moves lower, and the guns still aim
-  where it points.
+  where it points. It moves as soon as you change the FOV, mid-mission
+  too.
 - CONTROLLER SENSITIVITY (under Mouse Sensitivity): how fast the right
   stick turns the camera, on the same scale as MOUSE SENSITIVITY (8.5 is
   the game's default). MOUSE SENSITIVITY now only sets the mouse.
@@ -27,7 +28,8 @@ Help & Options > Settings & Controls
   on if your first look was downwards.)
 - Upload Error Reports is hidden to make room.
 - Display Settings: subtitles, brightness, resolution, fullscreen,
-  BORDERLESS WINDOW, VSync, shadows, SSAO, FXAA, TAA, bloom on/off.
+  BORDERLESS WINDOW, VSync, shadows, SSAO, FXAA, TAA, TAA SHARPNESS,
+  bloom on/off.
 - GRAPHICS OPTIONS: frame rate, frame rate counter, supersampling,
   texture filter, shadow quality, shadow distance, draw distance, object
   detail, grass, grass distance, grass brightness.
@@ -67,6 +69,9 @@ TAA (DISPLAY SETTINGS, OFF BY DEFAULT)
 - It can make the picture a little softer. The HUD and menus are not
   affected. At 4K with 4X supersampling the game still ran at 120 fps
   with TAA on.
+- TAA SHARPNESS (0 to 100, 50 to begin with): sharpens the TAA picture
+  again, more where it is soft and less where edges already stand out.
+  0 leaves it as TAA makes it.
 
 THE SLIDERS (100 = the game's original)
 - Draw distance: higher keeps smaller objects visible further away.

@@ -40,7 +40,7 @@ Features
 
 - **High frame rate:** 30, 60, 90, 120 (default), 144, 165 or 240 fps, with the game's
   simulation running at the same rate and at normal speed.
-- **Resolution and view:** 4K and every other mode your screen offers; FOV slider up to 120, with the reticle moving lower as the FOV widens.
+- **Resolution and view:** 4K and every other mode your screen offers; FOV slider up to 120, with the reticle moving lower as the FOV widens, the moment you change it (mid-mission too).
 - **Borderless window:** the game fills the screen without a frame, at your desktop
   resolution, so switching to other windows is instant. VSync works there too. Alt+Enter
   and the game's own Fullscreen setting switch between it and fullscreen.
@@ -49,7 +49,7 @@ Features
   Changes apply right away.
 - **TAA (temporal anti-aliasing):** off by default. Smooths edges and the shimmer of thin things such as grass,
   railings and wires, by blending each frame with the ones before it, each drawn from a camera nudged by less than a
-  pixel. Works on its own or together with FXAA and supersampling. See [TAA](#taa).
+  pixel. Works on its own or together with FXAA and supersampling, with a TAA Sharpness slider. See [TAA](#taa).
 - **Graphics options in the game's own menu:** frame rate, frame rate counter, texture
   filtering up to 16x, bloom strength, depth of field, vignette, color grading and fog
   on/off.
@@ -90,7 +90,7 @@ Help & Options > Settings & Controls
 | Page | Options |
 | --- | --- |
 | Settings & Controls | Invert Camera Y, Controller Vibration, Mouse Sensitivity, Controller Sensitivity, FOV (right end = 120), the remapping pages, Audio Settings, Display Settings, Graphics Options |
-| Display Settings | Subtitles, brightness, resolution, fullscreen, borderless window, VSync, shadows, SSAO, FXAA, TAA, bloom on/off |
+| Display Settings | Subtitles, brightness, resolution, fullscreen, borderless window, VSync, shadows, SSAO, FXAA, TAA, TAA sharpness, bloom on/off |
 | Graphics Options | Frame rate, frame rate counter, supersampling, texture filter, shadow quality, shadow distance, draw distance, object detail, grass, grass distance, grass brightness |
 | Graphics Options > More Options | Fog, smoke and dust, bloom strength, depth of field, vignette, color grading, button icons, more pads, presets (Clean Image, Original Look, Highest Quality) |
 
@@ -119,6 +119,9 @@ Display Settings > TAA (and F10 > Edges and textures). Off by default.
   happens after the picture is scaled down to your screen's size, which also keeps it within the memory a 32-bit game
   can use.
 - It can make the picture a little softer than FXAA alone. The HUD and menus are not affected.
+- **TAA Sharpness** (under TAA; 0 to 100, 50 by default) sharpens the result again, more where it is soft and less
+  where edges already stand out (contrast adaptive sharpening). 0 leaves it as TAA makes it. The sharpening is done on
+  a copy for the screen only, so it never builds up from frame to frame.
 - Cost is small: at 4K with 4x supersampling the game still ran at 120 fps with TAA on.
 
 
@@ -279,6 +282,12 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.4.1**
+- The reticle moves the moment you change the FOV, mid-mission too (in the menus or F10). It used to keep the FOV the mission started with until the next mission or reload.
+- Fixed: in co-op, players with different FOVs (any above the default 79), or one changing it mid-mission, could fall out of step and get "Game state authentication failure". Every player's game works out every trench's aim, and each game moved all of them with its own FOV setting. Each trench's aim now follows that player's own camera, which every game has the same (each player's FOV travels with their input).
+- New: TAA Sharpness on the Display Settings page (under TAA) and in the F10 panel, 0 to 100, 50 by default. It sharpens the TAA picture again, more where it is soft and less where edges already stand out; the history TAA blends with stays unsharpened, so it doesn't build up. 0 leaves TAA as it was.
+- The Display Settings page has a twelfth row; on it, Back, Save and the controller hints sit a little lower.
 
 **3.4.0**
 - New: split screen for 2 to 4 players on one PC, from Split Screen in the title screen's main menu (under Start Game). Each player joins with A on their own controller, or Enter on the keyboard to play with the keyboard and mouse; the screen splits one above the other or side by side for two players, in quarters for three or four. Every player has their own view, menus, HUD and progress. Each extra player plays in a copy of the game of their own, joined to player 1's co-op game through a link inside the mod (no internet or Steam lobby needed). Works with Steam in offline mode. Cutscenes and videos show over the whole screen. Sound comes from player 1's copy. End it from Help & Options > End Split Screen.

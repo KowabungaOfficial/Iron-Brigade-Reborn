@@ -32,6 +32,7 @@ struct Settings {
     float padSens = 8.5f;       // camera turn speed with a controller, on the game's Mouse Sensitivity scale (3 to 12)
     int   splitLayout = 0;      // split screen with two players: 0 one above the other, 1 side by side
     int   taa = 0;              // temporal anti-aliasing (off by default)
+    int   taaSharp = 50;        // TAA Sharpness, 0 (none) to 100
     int   netMode = 0;          // online play: 0 Internet (the host's game is the server), 1 P2P, 2 your network (LAN), 3 Steam
     int   netPort = 28650;      // the host's game port (TCP)
     uint32_t netKey = 0;        // who this player is online when Steam is not signed in
@@ -111,6 +112,8 @@ bool WritePtr(void** slot, void* value);
 extern float g_fps, g_tps;
 
 // split.cpp
+void FovChosen(float vertical);        // patches.cpp: the F10 panel set the FOV
+float ReticleSpotNow();               // patches.cpp: the reticle's spot for the FOV now (fraction of the screen height), 0 if none
 extern int g_player;               // 1 the copy you started, 2-4 a copy started for another player
 void SplitEarly();
 void SplitSettings();          // after LoadSettings
