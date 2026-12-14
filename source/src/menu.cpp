@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include "menu_data.h"
 #include "pause_data.h"
+#include "hud_data.h"
 
 // ------------------------------------------------------------ values: profile.GetFOV(id) / profile.SetFOV(value, id)
 static int   (__cdecl *l_gettop)(void*);
@@ -37,9 +38,10 @@ static float GetValue(int id) {
     case 17: return cfg.ssaa >= 4 ? 2.0f : cfg.ssaa >= 2 ? 1.0f : 0.0f;
     case 18: return DisplayBorderless() ? 1.0f : 0.0f;
     case 19: return cfg.padSens;
-    case 23: return (float)cfg.grassBright;  case 24: return (float)cfg.taa;
+    case 23: return (float)cfg.grassBright;  case 24: return (float)cfg.taa;   case 25: return (float)cfg.taaSharp;
     case 30: return cfg.frameRate != g_activeRate ? 1.0f : 0.0f;
     case 50: return SplitRunning() ? 1.0f : 0.0f;
+    case 51: return ReticleSpotNow();              // the HUD, every update: where the reticle goes now
     } return 0;
 }
 static float Clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -63,6 +65,7 @@ static void SetValue(int id, float v) {
     case 18: DisplaySetBorderless(b); break;
     case 19: cfg.padSens = Clamp(v, 3, 12); break;
     case 23: cfg.grassBright = (int)Clamp(v + 0.5f, 20, 100); break;   case 24: cfg.taa = b; break;
+    case 25: cfg.taaSharp = (int)Clamp(v + 0.5f, 0, 100); break;
     case 40: ApplyPreset(i); SaveSettings(); break;
     case 41: SaveSettings(); break;
     case 50: SplitMenuPressed(); break;
@@ -146,27 +149,35 @@ static bool BuildMenu(const char* src) {
 bool g_nativeMenu = false;
 static bool EndsWith(const char* p, const char* want) { size_t n = p ? strlen(p) : 0; size_t k = strlen(want); if (n < k) return false; p += n - k; for (; *want; want++, p++) { char c = *p == '/' ? '\\' : (char)(*p | ((*p >= 'A' && *p <= 'Z') ? 32 : 0)); if (c != *want) return false; } return true; }
 static bool IsOptions(const char* p) { return EndsWith(p, "options\\opt\\options.gfx"); }
-// Split screen: the title screen's main menu gets "Split screen" and Help & Options "End split screen" (both in
-// PauseMenu.gfx), in player 1's copy only.
-static char s_pause[MAX_PATH];
-static bool BuildPause() {
-    char path[MAX_PATH * 2]; GetModuleFileNameA(nullptr, path, MAX_PATH); if (char* c = strrchr(path, '\\')) strcpy(c + 1, "Data\\UI\\PauseMenu\\Opt\\PauseMenu.gfx");
+// A game movie with one sprite of our own added right after one of its classes (menu/build_pause.py): PauseMenu.gfx gets
+// "Split screen" in the title screen's main menu and "End split screen" in Help & Options (player 1's copy only), and
+// HUD.gfx moves the trench's reticle with the FOV. The copy goes to the temp folder; the game's file is never written.
+static bool BuildWithScript(const char* rel, uint32_t want, int after, const uint8_t* script, size_t scriptLen, const char* outName, char* outPath, const char* what) {
+    char path[MAX_PATH * 2]; GetModuleFileNameA(nullptr, path, MAX_PATH); if (char* c = strrchr(path, '\\')) strcpy(c + 1, rel);
     FILE* f = fopen(path, "rb"); if (!f) return false;
     fseek(f, 0, SEEK_END); size_t n = ftell(f); fseek(f, 0, SEEK_SET); uint8_t* in = (uint8_t*)malloc(n + 1); n = fread(in, 1, n, f); fclose(f);
     size_t full = n > 8 ? U32(in + 4) : 0; if (full < 64 || full > (16u << 20)) { free(in); return false; }
     size_t cap = full + 65536, body = 0; uint8_t* b = (uint8_t*)malloc(cap); bool ok = false;
     if (!memcmp(in, "CFX", 3)) ok = (body = Inflate(in + 8, n - 8, b, cap)) > 64; else if (!memcmp(in, "GFX", 3) && n - 8 <= cap) { memcpy(b, in + 8, body = n - 8); ok = true; }
     uint8_t ver = in[3]; free(in); uint32_t sum = ok ? Fnv(b, body) : 0;
-    if (!ok || sum != PAUSE_SUM) { Log("Main menu is a version I do not know (%08x): no Split Screen item", (unsigned)sum); free(b); return false; }
-    Out o = { (uint8_t*)malloc(body + sizeof kPauseScript + 64), 0 }; size_t hdr = (5 + 4 * (b[0] >> 3) + 7) / 8 + 4; int done = 0;
+    if (!ok || sum != want) { Log("%s: a version of %s I do not know (%08x)", what, rel, (unsigned)sum); free(b); return false; }
+    Out o = { (uint8_t*)malloc(body + scriptLen + 64), 0 }; size_t hdr = (5 + 4 * (b[0] >> 3) + 7) / 8 + 4; int done = 0;
     o.put("GFX", 3); o.put(&ver, 1); o.u32(0); o.put(b, hdr); Tag t;
     for (size_t p = hdr; p < body && Next(b, body, p, t); p = t.data + t.len) {
         o.put(b + t.at, t.data + t.len - t.at);
-        if (t.code == 59 && t.len >= 2 && U16(b + t.data) == PAUSE_AFTER) { o.put(kPauseScript, sizeof kPauseScript); done++; }
+        if (t.code == 59 && t.len >= 2 && U16(b + t.data) == after) { o.put(script, scriptLen); done++; }
     }
     *(uint32_t*)(o.b + 4) = (uint32_t)o.n; ok = false;
-    if (done == 1) { char tmp[MAX_PATH]; GetTempPathA(sizeof tmp, tmp); snprintf(s_pause, sizeof s_pause, "%sIronBrigadeReborn_PauseMenu.gfx", tmp); if (FILE* w = fopen(s_pause, "wb")) { ok = fwrite(o.b, 1, o.n, w) == o.n; ok = fclose(w) == 0 && ok; } }
-    free(o.b); free(b); Log(ok ? "Split Screen added to the main menu" : "Split Screen could not be added to the main menu"); return ok;
+    if (done == 1) { char tmp[MAX_PATH]; GetTempPathA(sizeof tmp, tmp); snprintf(outPath, MAX_PATH, "%s%s", tmp, outName); if (FILE* w = fopen(outPath, "wb")) { ok = fwrite(o.b, 1, o.n, w) == o.n; ok = fclose(w) == 0 && ok; } }
+    free(o.b); free(b); Log(ok ? "%s: added" : "%s: could not be added", what); return ok;
+}
+static char s_pause[MAX_PATH], s_hud[MAX_PATH];
+static bool BuildPause() {
+    return BuildWithScript("Data\\UI\\PauseMenu\\Opt\\PauseMenu.gfx", PAUSE_SUM, PAUSE_AFTER, kPauseScript, sizeof kPauseScript, "IronBrigadeReborn_PauseMenu.gfx", s_pause, "Split Screen in the main menu");
+}
+static bool BuildHud() {             // every copy of the game (split screen) writes its own
+    char name[64]; snprintf(name, sizeof name, "IronBrigadeReborn_HUD%d.gfx", g_player > 1 ? g_player : 1);
+    return BuildWithScript("Data\\UI\\HUD\\Opt\\HUD.gfx", HUD_SUM, HUD_AFTER, kHudScript, sizeof kHudScript, name, s_hud, "Reticle that follows the FOV while playing");
 }
 // The game's menu loader asks one object to open files, and that object looks inside the data packs. For this one screen
 // it gets the engine's own "file on disk" object instead, pointing at the prepared copy.
@@ -179,6 +190,10 @@ static void* __fastcall Hook_Open(void* self, int, const char* p) {
 #endif
         static int tried = 0; if (!tried) tried = BuildMenu("Data\\UI\\Options\\Opt\\Options.gfx") ? 1 : -1;
         if (tried == 1) if (void* m = g_alloc(0x18)) { ((uint32_t*)m)[1] = 0x56471e89; ((uint32_t*)m)[2] = 0x9fe1234a; return g_diskFile(m, 0, s_gfx, 1, 0x1ff); }
+    }
+    if (EndsWith(p, "hud\\opt\\hud.gfx")) {
+        static int tried = 0; if (!tried) tried = BuildHud() ? 1 : -1;
+        if (tried == 1) if (void* m = g_alloc(0x18)) { ((uint32_t*)m)[1] = 0x56471e89; ((uint32_t*)m)[2] = 0x9fe1234a; return g_diskFile(m, 0, s_hud, 1, 0x1ff); }
     }
     if (!SplitGuest() && EndsWith(p, "pausemenu\\opt\\pausemenu.gfx")) {
         static int tried = 0; if (!tried) tried = BuildPause() ? 1 : -1;

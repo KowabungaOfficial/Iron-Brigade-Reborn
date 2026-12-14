@@ -198,6 +198,7 @@ static float Aspect() {
     return (w > 0 && h > 0) ? w / h : 16.0f / 9.0f;
 }
 static float r_menuFov = 0;                                     // the FOV last picked in a menu this run
+void FovChosen(float v) { if (v > 1 && v < 179) r_menuFov = v; }    // the F10 panel's slider (vertical degrees)
 // The options screen reads the FOV and writes it straight back each time it sets up its slider. If the screen size changed
 // in between (a display reset), the two conversions used different shapes and the setting shrank, from 120 to 105 across
 // for example. A value that comes back unchanged (within a slider step) keeps the setting exactly as it was.
@@ -213,10 +214,15 @@ extern "C" float __cdecl Fov_ToMenu(float v) { r_shownH = VerticalToHorizontal(v
 // the game aims through that spot: it turns the spot into a ray with the camera's own projection. With a wider FOV the
 // same spot points further above the camera's view, so the reticle ends up high and the guns aim far away. Above the
 // default FOV, move the spot down, halfway towards where the same aiming angle as at the default FOV would put it.
-// The HUD places its reticle once, when its Flash movie starts (the movie only reads the position on its first update).
-// So both the reticle on screen and the aim use the FOV of that moment; a new FOV applies from the next HUD start.
+// The HUD places its reticle once, when its Flash movie starts (the movie only reads the position on its first update);
+// the mod's addition to HUD.gfx (menu/hud.py) asks for the spot on every update after that (ReticleSpotNow), so the
+// reticle moves as soon as the FOV changes.
+// Every player's game works out every player's aim (co-op runs in lockstep), and each player's camera, FOV included,
+// travels with their input. So the aim of each trench is moved with the FOV of that player's own camera, which every
+// game has the same: players with different FOVs, or one changing it mid-mission, stay in step. The reticle on screen
+// follows your FOV setting, which your own camera settles on (it eases there over about a second after a change).
 extern "C" { uintptr_t t_setRetBack, t_showBack; }
-static float r_placedFov = 0;                                   // FOV setting when the HUD last placed its reticle
+static float r_baseY = -1;                                      // the game's own spot for the reticle (its ReticleLocation)
 static float SettingVFov() {                                    // the FOV setting: vertical degrees, as the menu stores it
     // A FOV picked in the main menu reaches the mission's player only after its HUD has started, so prefer the value
     // last picked in a menu (the game's own "set FOV" always goes through Fov_FromMenu).
@@ -235,11 +241,19 @@ static float AdjustReticleY(float y0, float v) {
 }
 // SetReticlePos(hud, x, y): every time the HUD reticle gets placed.
 extern "C" float __cdecl ReticleSet(uint8_t*, float, float y, uint32_t, uint8_t*) {
-    float v = SettingVFov(); if (v > 0) r_placedFov = v;
-    float a = AdjustReticleY(y, r_placedFov);
+    float v = SettingVFov(); r_baseY = y;
+    float a = AdjustReticleY(y, v);
     static float lastIn = -1, lastOut = -1;
-    if (y != lastIn || a != lastOut) { lastIn = y; lastOut = a; Log("Reticle placed at %.3f of the screen height (FOV %.1f; the game's spot is %.3f)", a, r_placedFov, y); }
+    if (y != lastIn || a != lastOut) { lastIn = y; lastOut = a; Log("Reticle placed at %.3f of the screen height (FOV %.1f; the game's spot is %.3f)", a, v, y); }
     return a;
+}
+// Every HUD update (menu/hud.py through profile.GetFOV(51)): the spot for the FOV setting now. From here on the aim
+// uses that FOV too.
+float ReticleSpotNow() {
+    if (!(r_baseY > 0)) return 0;
+    static float shown = -1; float v = SettingVFov();
+    if (v > 0 && fabsf(v - shown) > 0.5f) { if (shown > 0) Log("Reticle moved to %.3f of the screen height (FOV %.1f)", AdjustReticleY(r_baseY, v), v); shown = v; }
+    return AdjustReticleY(r_baseY, v);
 }
 NAKED Stub_SetRet() { __asm__(
     "pushad\n push dword ptr [esp+8]\n push dword ptr [esp+36]\n push dword ptr [esp+52]\n push dword ptr [esp+52]\n push dword ptr [esp+52]\n"
@@ -285,10 +299,22 @@ static void PadSensFrame(uint8_t* player) {        // once per update of the pla
     wrote = want;
     static int logged = -1, n = 0; if (pad != logged && n < 20) { logged = pad; n++; Log("Camera turn speed: %s (%.2f)", pad ? "controller" : "mouse", want); }
 }
+// The FOV (vertical degrees) of the camera the game aims a trench's guns through: found the way the aim itself finds it
+// (0x719e60, from the controller's player), at +0x80 of the camera. 0 if there is none (the game then aims nothing).
+static float AimCameraFov(uint8_t* comp) {
+    void* ent = *(void**)(comp + 8); if (!ent) return 0;
+    uint8_t* cam = ((uint8_t*(__stdcall*)(void*))(0x719e60 + g_delta))(ent);
+    float v = cam ? *(float*)(cam + 0x80) : 0; return v > 1 && v < 179 ? v : 0;
+}
 // Replaces "mov edx,[ebx+0x138]" where the controller (ebx) turns the reticle spot into its aim ray, every update.
 extern "C" float __cdecl ReticleAimY(uint8_t* comp) {
     PadSensFrame(comp);
-    return AdjustReticleY(*(float*)(comp + 0x138), r_placedFov > 0 ? r_placedFov : SettingVFov());
+    float v = AimCameraFov(comp);
+#ifdef DIAG
+    { static uint8_t* seen[4]; static float last[4]; int i = 0; while (i < 4 && seen[i] && seen[i] != comp) i++;
+      if (i < 4 && (seen[i] != comp || fabsf(last[i] - v) > 0.5f)) { seen[i] = comp; last[i] = v; Log("Aim of trench %d: its camera's FOV is %.2f", i + 1, v); } }
+#endif
+    return AdjustReticleY(*(float*)(comp + 0x138), v);
 }
 NAKED Stub_AimY() { __asm__(
     "pushad\n sub esp, 128\n movups [esp], xmm0\n movups [esp+16], xmm1\n movups [esp+32], xmm2\n movups [esp+48], xmm3\n"

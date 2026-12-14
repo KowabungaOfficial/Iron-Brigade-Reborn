@@ -49,12 +49,12 @@ def mkpanel(cid,first=None,rows=10,buttons=()):  # background, any column-line p
         d+=cut(dep,23,LINES[k]-0.5,487,LINES[k+1]+1,0,dy)
         if k in buttons: d+=cut(dep+2,DIV_X-DIV_W/2,LINES[k]-0.5,DIV_X+DIV_W/2,LINES[k+1]+1,DIV_SHIFT,dy)
     return tag(39,struct.pack('<HH',cid,1)+d+tag(1,b'')+tag(0,b''))
-panel=mkpanel(PANEL,None,11)+mkpanel(PANEL1,5)+mkpanel(PANEL6,None,12,(11,))+mkpanel(PANEL7,8,11,(10,))
+panel=mkpanel(PANEL,None,12)+mkpanel(PANEL1,5)+mkpanel(PANEL6,None,12,(11,))+mkpanel(PANEL7,8,11,(10,))
 defs=page(P6,ROWS6,PANEL6)+page(P7,ROWS7,PANEL7)
 places=place(360,P6,-23,0,'page6')+place(365,P7,-23,0,'page7')
-# Display page (sprite 88): the composite background with an eleventh row, no "ADVANCED" heading, Borderless Window
-# under Fullscreen, TAA under the game's own anti-aliasing.
-p3=remove(1)+place(1,PANEL,0,0)+remove(103)+place(120,TOG,53,y(TOG,4),'gp_borderless')+place(123,TOG,53,y(TOG,9),'gp_taa')
+# Display page (sprite 88): the composite background with an eleventh and twelfth row, no "ADVANCED" heading, Borderless
+# Window under Fullscreen, TAA and TAA Sharpness under the game's own anti-aliasing.
+p3=remove(1)+place(1,PANEL,0,0)+remove(103)+place(120,TOG,53,y(TOG,4),'gp_borderless')+place(123,TOG,53,y(TOG,9),'gp_taa')+place(124,SLI,53,y(SLI,10),'gp_taasharp')
 # Settings & Controls (sprite 98): the composite background, Controller Sensitivity, and the Graphics Options button.
 p1=remove(1)+place(1,PANEL1,0,0)+place(121,SLI,53,y(SLI,3),'gp_padsens')+place(122,BTN,0,y(BTN,9),'gp_graphics')
 init=tag(39,struct.pack('<HH',INIT,0)+tag(0,b''))+tag(59,struct.pack('<H',INIT)+code+b'\0')

@@ -257,9 +257,9 @@ static void DrawPanel() {
         ImGui::SeparatorText("Camera");
         uint8_t* p = g_gfxPatched ? Profile() : nullptr; float a = s_h ? (float)s_w / s_h : 16.f / 9; float h = p ? VerticalToHorizontal(*(float*)(p + 0x160), a) : 79;
         ImGui::BeginDisabled(!p);
-        if (ImGui::SliderFloat("Field of view", &h, 60, 120, "%.0f degrees", ImGuiSliderFlags_AlwaysClamp) && p) { *(float*)(p + 0x160) = HorizontalToVertical(h, a); s_dirty = true; }
+        if (ImGui::SliderFloat("Field of view", &h, 60, 120, "%.0f degrees", ImGuiSliderFlags_AlwaysClamp) && p) { *(float*)(p + 0x160) = HorizontalToVertical(h, a); FovChosen(*(float*)(p + 0x160)); s_dirty = true; }
         if (ImGui::IsItemDeactivatedAfterEdit()) InterlockedExchange(&g_requestSaveOptions, 1);     // show the new view right away
-        ImGui::SameLine(); if (ImGui::SmallButton("Default") && p) { *(float*)(p + 0x160) = 50.0f; s_dirty = true; InterlockedExchange(&g_requestSaveOptions, 1); }
+        ImGui::SameLine(); if (ImGui::SmallButton("Default") && p) { *(float*)(p + 0x160) = 50.0f; FovChosen(50.0f); s_dirty = true; InterlockedExchange(&g_requestSaveOptions, 1); }
         ImGui::EndDisabled();
 
         ImGui::SeparatorText("Lens and screen effects");
@@ -274,6 +274,10 @@ static void DrawPanel() {
         ImGui::SeparatorText("Edges and textures");
         Native("FXAA", 0x15b, "Smooths jagged edges, slightly softens the image. Less needed at 4K.");
         Check("TAA", &cfg.taa, "Temporal anti-aliasing: each frame is drawn a fraction of a pixel apart and blended with the frames before it, which smooths edges, shimmering grass and thin wires. Works together with FXAA and supersampling. Slightly softer in motion.");
+        ImGui::BeginDisabled(!cfg.taa);
+        if (ImGui::SliderInt("TAA sharpness", &cfg.taaSharp, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) s_dirty = true;
+        ImGui::EndDisabled();
+        Tip("Sharpens the TAA picture again, more where it is soft and less where edges already stand out. 0% leaves it as TAA makes it. The game's HUD and menus are not affected.");
         if (cfg.taa && TaaFailed()) ImGui::TextColored(ImVec4(1, .8f, .3f, 1), "TAA needs Windows' shader compiler (d3dcompiler_47.dll), which was not found.");
         static const int afs[] = { 0, 2, 4, 8, 16 }; char ac[24]; snprintf(ac, sizeof ac, cfg.anisotropy ? "%dx" : "Game default", cfg.anisotropy);
         if (ImGui::BeginCombo("Anisotropic filtering", ac)) { for (int v : afs) { char t[24]; snprintf(t, sizeof t, v ? "%dx" : "Game default", v); if (ImGui::Selectable(t, v == cfg.anisotropy)) { cfg.anisotropy = v; s_dirty = true; } } ImGui::EndCombo(); }
