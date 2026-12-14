@@ -199,10 +199,18 @@ static bool Ensure(IDirect3DDevice9* d, UINT w, UINT h, D3DFORMAT f) {
     if (!s_sb && FAILED(d->CreateStateBlock(D3DSBT_ALL, &s_sb))) { s_sb = nullptr; return false; }
     return true;
 }
+#ifdef DIAG
+int g_taaDebug;
+static LONG t_comp, t_res, t_noM, t_noDep, t_noEns, t_swap, t_cam, t_camNoDs, t_blit; static LONG t_frames;
+#define TSTAT(x) (x++)
+#else
+#define TSTAT(x) ((void)0)
+#endif
 // Runs right before the composite; returns the texture the composite should read, or null.
 static IDirect3DTexture9* Resolve(IDirect3DDevice9* d, IDirect3DTexture9* src, IDirect3DBaseTexture9* depth, UINT W, UINT H, bool scaled) {
     D3DSURFACE_DESC sd; if (FAILED(src->GetLevelDesc(0, &sd))) return nullptr;
-    if (!s_haveM || !depth || !W || !H || !Ensure(d, W, H, sd.Format)) { s_prevOk = false; return nullptr; }
+    TSTAT(t_res); if (!s_haveM) TSTAT(t_noM); else if (!depth) TSTAT(t_noDep);
+    if (!s_haveM || !depth || !W || !H || !Ensure(d, W, H, sd.Format)) { if (s_haveM && depth) TSTAT(t_noEns); s_prevOk = false; return nullptr; }
     // where each pixel was in the last frame: this frame's camera undone, the camera's movement, last frame's camera
     double M[16], P[16], I[16], T[16] = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 }, A[16], R[16];
     for (int i = 0; i < 16; i++) { M[i] = s_M[i]; P[i] = s_Mp[i]; }
@@ -256,6 +264,9 @@ static IDirect3DTexture9* Resolve(IDirect3DDevice9* d, IDirect3DTexture9* src, I
             so->Release(); show = s_sharpTex;
         }
     }
+#ifdef DIAG
+    if (g_taaDebug == 1) { IDirect3DSurface9* fs = nullptr; if (SUCCEEDED(show->GetSurfaceLevel(0, &fs))) { d->ColorFill(fs, nullptr, D3DCOLOR_XRGB(255, 0, 0)); fs->Release(); } }
+#endif
     s_sb->Apply();
     for (DWORD i = 0; i < 4; i++) { d->SetRenderTarget(i, rt[i]); if (rt[i]) rt[i]->Release(); }
     d->SetDepthStencilSurface(ds); if (ds) ds->Release(); out->Release();
@@ -271,6 +282,15 @@ TaaDraw::TaaDraw(IDirect3DDevice9* dev) : d(dev), reg(-1), swapped(nullptr), sta
     if (!cfg.taa || s_busy || s_failed) return;
     s_dev = dev;
     if (s_curPs && s_curPs->composite) {
+        TSTAT(t_comp);
+#ifdef DIAG
+        { static int told; if (told < 3 && !s_didResolve && !s_mode) { told++; char line[900]; int k = snprintf(line, sizeof line, "TAA composite: ps %p src s%d dep s%d |", s_curPs->key, s_curPs->src, s_curPs->dep);
+            for (DWORD i = 0; i < 16; i++) { IDirect3DBaseTexture9* t = nullptr; d->GetTexture(i, &t); if (!t) continue; D3DSURFACE_DESC sd = {};
+                if (t->GetType() == D3DRTYPE_TEXTURE) ((IDirect3DTexture9*)t)->GetLevelDesc(0, &sd);
+                k += snprintf(line + k, sizeof line - k, " s%lu %p %ux%u f%d", i, t, sd.Width, sd.Height, (int)sd.Format); t->Release(); }
+            IDirect3DSurface9* rt = nullptr; d->GetRenderTarget(0, &rt); if (rt) { D3DSURFACE_DESC rd; rt->GetDesc(&rd); k += snprintf(line + k, sizeof line - k, " | rt %p %ux%u f%d", rt, rd.Width, rd.Height, (int)rd.Format); rt->Release(); }
+            Log("%s", line); } }
+#endif
         if (s_didResolve || s_mode) return;          // once a frame
         IDirect3DBaseTexture9 *src = nullptr, *dep = nullptr; d->GetTexture(s_curPs->src, &src); d->GetTexture(s_curPs->dep, &dep);
         D3DSURFACE_DESC sd;
@@ -278,8 +298,16 @@ TaaDraw::TaaDraw(IDirect3DDevice9* dev) : d(dev), reg(-1), swapped(nullptr), sta
             if (s_sceneW != sd.Width || s_sceneH != sd.Height) { s_sceneW = sd.Width; s_sceneH = sd.Height; s_prevOk = false; }
             s_mode = sd.Width == s_bbW && sd.Height == s_bbH ? 1 : 2;
             if (s_mode == 1) {
+                // The pass binds shaders of its own, and the game's come back through a state block. Windows' Direct3D
+                // restores them through the hooked function table, DXVK does not: so which shader is bound (s_curPs)
+                // can't be trusted until SyncShaders, and the game's sampler is taken before the pass.
+                int at = s_curPs->src;
                 s_busy = true; IDirect3DTexture9* r = Resolve(d, (IDirect3DTexture9*)src, dep, sd.Width, sd.Height, false); s_busy = false; resolved = true;
-                if (r) { stage = s_curPs->src; swapped = src; src = nullptr; d->SetTexture(stage, r); }
+                if (r) { stage = at; swapped = src; src = nullptr; d->SetTexture(stage, r); TSTAT(t_swap);
+#ifdef DIAG
+                    { static int told; if (told++ < 3) { IDirect3DBaseTexture9* now = nullptr; d->GetTexture(stage, &now); Log("TAA swap: stage %d was %p, set %p, reads back %p", stage, swapped, r, now); if (now) now->Release(); } }
+#endif
+                }
             } else s_depthTex = dep;                 // for the pass where the picture is scaled down (alive all frame)
         }
         if (src) src->Release(); if (dep) dep->Release();
@@ -291,13 +319,17 @@ TaaDraw::TaaDraw(IDirect3DDevice9* dev) : d(dev), reg(-1), swapped(nullptr), sta
             IDirect3DSurface9 *rt = nullptr, *bb = nullptr; d->GetRenderTarget(0, &rt); d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb);
             bool toScreen = rt && rt == bb; if (rt) rt->Release(); if (bb) bb->Release();
             if (toScreen) {
+                int at = s_curPs->src;     // before the pass: see above
                 s_busy = true; IDirect3DTexture9* r = Resolve(d, (IDirect3DTexture9*)src, s_depthTex, s_bbW, s_bbH, true); s_busy = false; resolved = true;
-                if (r) { stage = s_curPs->src; swapped = src; src = nullptr; d->SetTexture(stage, r); }
+                if (r) { stage = at; swapped = src; src = nullptr; d->SetTexture(stage, r); }
             }
         }
         if (src) src->Release();
         return;
     }
+#ifdef DIAG
+    if (s_curVs && s_curVs->cam >= 0) { if (s_dsScene) t_cam++; else t_camNoDs++; }
+#endif
     if (!s_curVs || s_curVs->cam < 0 || !s_dsScene) return;
     reg = s_curVs->cam; float j[16];
     if (FAILED(d->GetVertexShaderConstantF(reg, m, 4))) { reg = -1; return; }
@@ -316,6 +348,10 @@ TaaDraw::~TaaDraw() {
 // ------------------------------------------------------------ end of a frame
 void TaaPresent(unsigned bbW, unsigned bbH) {
     s_bbW = bbW; s_bbH = bbH;
+#ifdef DIAG
+    if (cfg.taa && ++t_frames >= 600) { Log("TAA stats (600 frames): composites %ld, resolves %ld (no camera %ld, no depth %ld, no room %ld), swapped %ld, camera draws %ld (+%ld off the scene depth), mode %d, scene %ux%u, screen %ux%u",
+        t_comp, t_res, t_noM, t_noDep, t_noEns, t_swap, t_cam, t_camNoDs, s_mode, s_sceneW, s_sceneH, bbW, bbH); t_frames = t_comp = t_res = t_noM = t_noDep = t_noEns = t_swap = t_cam = t_camNoDs = 0; }
+#endif
     if (cfg.taa != (int)s_wasOn) { s_wasOn = cfg.taa != 0; s_prevOk = false; if (s_wasOn) Log("TAA on"); else Log("TAA off"); }
     if (!s_didResolve) s_prevOk = false;             // no 3D picture this frame: what we have is out of date
     // the offsets are fractions of a pixel of the picture TAA works on: the scene's, or the screen's with supersampling

@@ -313,6 +313,10 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 Changelog
 -------
 
+**3.5.1**
+- Fixed: with Vulkan on, TAA and TAA Sharpness did nothing. The TAA passes ran (and cost frame rate), but the game kept showing its own picture. After the TAA pass, DXVK puts the game's drawing state back without going through the mod, so the mod lost track of where to hand the TAA picture to the game. TAA and its sharpening now look the same on Vulkan as on Direct3D 9: in testing, sharpness 100 made fine detail about 1.8 times as crisp as sharpness 0 on both.
+- The same goes for the F10 panel and the frame rate counter: after drawing them, the mod reads the game's state back, so texture filtering and the rest stay right on Vulkan.
+
 **3.5.0**
 - New: Vulkan (DXVK), on by default. The game draws through DXVK 3.2.1, which runs Direct3D 9 on Vulkan, from the new `dxvk` folder in the zip. Turn it off in Graphics Options > More Options (or F10 > Display) to go back to Windows' own Direct3D 9; it takes effect when the game starts again. If Vulkan can't run on a PC, the game starts on Direct3D 9 by itself.
 - With Vulkan on, the Goldberg Steam emulator's overlay (in the copies of the game that use that emulator) is turned off with its own setting, because it crashes the game under DXVK. Turning Vulkan off turns it back on.
