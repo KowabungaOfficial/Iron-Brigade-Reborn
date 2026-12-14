@@ -123,6 +123,35 @@ static void FakePad(int which) {        // vid 0079 makes a plain joystick with 
     if (plain) SDL_JoystickSetVirtualHat(j, 0, (Uint8)(b >> 12 & 15));   // bits 12-15: hat up, right, down, left
 }
 #endif
+#ifdef DIAG
+// Test builds: up to four virtual Xbox pads, driven by "vpad N buttons lx ly rx ry ms" in ibcmd.txt (XInput button bits,
+// sticks -32767..32767 with up positive), so split screen can be tried with pads that take the same path as real ones.
+static volatile LONG s_vpWant; static struct { volatile LONG b; volatile LONG ax[4]; volatile LONG until; } s_vp[4]; static int s_vpJid[4] = { -1, -1, -1, -1 };
+void PadVirtual(int n, unsigned b, int lx, int ly, int rx, int ry, DWORD ms) {
+    if (n < 1 || n > 4) return; auto& v = s_vp[n - 1];
+    static const WORD xbits[15] = { 0x1000, 0x2000, 0x4000, 0x8000, 0x20, 0, 0x10, 0x40, 0x80, 0x100, 0x200, 1, 2, 4, 8 };   // SDL button order
+    LONG m = 0; for (int i = 0; i < 15; i++) if (xbits[i] & b) m |= 1 << i;
+    v.b = m; v.ax[0] = lx; v.ax[1] = -ly; v.ax[2] = rx; v.ax[3] = -ry; v.until = (LONG)(GetTickCount() + ms);
+    if (n > s_vpWant) InterlockedExchange(&s_vpWant, n);
+    Log("virtual pad %d: buttons %04x left %d,%d right %d,%d for %lu ms", n, b, lx, ly, rx, ry, (unsigned long)ms);
+}
+int PadVirtualId(int n) { return n >= 1 && n <= 4 ? s_vpJid[n - 1] : -1; }
+static void VirtualPads() {
+    LONG want = s_vpWant; DWORD now = GetTickCount();
+    for (int k = 0; k < want && k < 4; k++) {
+        if (s_vpJid[k] < 0) {
+            SDL_VirtualJoystickDesc d; SDL_zero(d); d.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION; d.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+            d.naxes = SDL_CONTROLLER_AXIS_MAX; d.nbuttons = SDL_CONTROLLER_BUTTON_MAX; d.vendor_id = 0x045e; d.product_id = 0x028e;
+            static char nm[4][24]; snprintf(nm[k], sizeof nm[k], "Test pad %d", k + 1); d.name = nm[k];
+            int idx = SDL_JoystickAttachVirtualEx(&d); if (idx < 0) continue; s_vpJid[k] = SDL_JoystickGetDeviceInstanceID(idx);
+        }
+        SDL_Joystick* j = SDL_JoystickFromInstanceID(s_vpJid[k]); if (!j) continue;
+        bool on = (LONG)(now - (DWORD)s_vp[k].until) < 0;
+        for (int i = 0; i < 15; i++) SDL_JoystickSetVirtualButton(j, i, on && (s_vp[k].b >> i & 1));
+        for (int i = 0; i < 4; i++) SDL_JoystickSetVirtualAxis(j, i, (Sint16)(on ? s_vp[k].ax[i] : 0));
+    }
+}
+#endif
 static DWORD WINAPI PadThread(void*) {
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");   // there is no SDL window; the game decides what to do with input
     SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");                  // Xbox pads through XInput, everything else through HID or DirectInput
@@ -144,6 +173,9 @@ static DWORD WINAPI PadThread(void*) {
         }
 #ifdef BENCH
         FakePad(0); FakePad(1);
+#endif
+#ifdef DIAG
+        VirtualPads();
 #endif
         DWORD now = GetTickCount(); XPad all; memset(&all, 0, sizeof all); bool any = false;
         for (int i = 0; i < kMax; i++) {

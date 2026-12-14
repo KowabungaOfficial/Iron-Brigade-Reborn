@@ -49,7 +49,7 @@ def mkpanel(cid,first=None,rows=10,buttons=()):  # background, any column-line p
         d+=cut(dep,23,LINES[k]-0.5,487,LINES[k+1]+1,0,dy)
         if k in buttons: d+=cut(dep+2,DIV_X-DIV_W/2,LINES[k]-0.5,DIV_X+DIV_W/2,LINES[k+1]+1,DIV_SHIFT,dy)
     return tag(39,struct.pack('<HH',cid,1)+d+tag(1,b'')+tag(0,b''))
-panel=mkpanel(PANEL,None,12)+mkpanel(PANEL1,5)+mkpanel(PANEL6,None,12,(11,))+mkpanel(PANEL7,8,11,(10,))
+panel=mkpanel(PANEL,None,12)+mkpanel(PANEL1,5)+mkpanel(PANEL6,None,12,(11,))+mkpanel(PANEL7,9,12,(10,11))
 defs=page(P6,ROWS6,PANEL6)+page(P7,ROWS7,PANEL7)
 places=place(360,P6,-23,0,'page6')+place(365,P7,-23,0,'page7')
 # Display page (sprite 88): the composite background with an eleventh and twelfth row, no "ADVANCED" heading, Borderless

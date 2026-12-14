@@ -1,6 +1,6 @@
 # <img style="width: 52px; height: 52px;" src="images/logo.png"> Iron Brigade Reborn
 
-Iron Brigade is back at full speed. Now with a true 120 fps (up to 240), 4K, a FOV slider up to 120, a borderless window, supersampling, more graphics options inside the game's own menus, working draw distance and detail sliders, support for almost every controller with matching button icons, split screen for up to four players on one PC, and online co-op that players host themselves (listen server or P2P, with a world list and invite codes). The game from 2011 plays like new.
+Iron Brigade is back at full speed. Now with a true 120 fps (up to 240), 4K, a FOV slider up to 120, a borderless window, supersampling, more graphics options inside the game's own menus, working draw distance and detail sliders, support for almost every controller with matching button icons, split screen for up to four players on one PC, online co-op that players host themselves (listen server or P2P, with a world list and invite codes), and Vulkan through DXVK. The game from 2011 plays like new.
 
 <!-- Screenshots: put your pictures in an images folder as screenshot(1).png to screenshot(4).png, then delete this line and the two arrows below.
 <h2 align="center">Screenshots</h2>
@@ -18,7 +18,7 @@ Iron Brigade is back at full speed. Now with a true 120 fps (up to 240), 4K, a F
 > I just provide files and give it the vision.
 
 Iron Brigade Reborn is `dinput8.dll`, which sits next to the game (plus `ibr_net.dll` for
-online play). It runs the whole game at a higher rate (not just the camera: physics, weapons, enemies and timers
+online play, and the `dxvk` folder for Vulkan). It runs the whole game at a higher rate (not just the camera: physics, weapons, enemies and timers
 keep their original speed), adds a full page of graphics options to the game's own
 Settings menu, and reads Xbox, PlayStation, Switch and most other controllers. No game
 file is changed, and it works offline.
@@ -28,11 +28,12 @@ Installation
 -------
 
 1. Download the zip from the latest release on the [Releases](../../releases).
-2. Copy `dinput8.dll` and `ibr_net.dll` into the folder that contains `IronBrigade.exe`.
-   (`ibr_net.dll` is only for online play: the world list, invite codes and P2P.)
+2. Copy `dinput8.dll`, `ibr_net.dll` and the `dxvk` folder into the folder that contains `IronBrigade.exe`.
+   (`ibr_net.dll` is only for online play: the world list, invite codes and P2P. The `dxvk` folder is for Vulkan.)
 3. Start the game. In Display Settings, pick your resolution with the highest Hz listed.
 
-To uninstall, delete `dinput8.dll` and `ibr_net.dll` (and `IronBrigadeReborn.ini` / `IronBrigadeReborn.log`).
+To uninstall, delete `dinput8.dll`, `ibr_net.dll` and the `dxvk` folder (and `IronBrigadeReborn.ini`,
+`IronBrigadeReborn.log` and `IronBrigade_d3d9.log`).
 
 
 Features
@@ -79,6 +80,8 @@ Features
   own part of the screen and their own progress. See [Split screen](#split-screen).
 - **Online co-op:** Internet (a listen server: the host's game is the server), P2P, your own network (LAN), or the
   game's own Steam co-op. Join from a world list, with an invite code, or by address. See [Online co-op](#online-co-op).
+- **Vulkan (DXVK):** on by default. The game draws through [DXVK](https://github.com/doitsujin/dxvk), which runs
+  Direct3D 9 on Vulkan; turning it off goes back to Windows' own Direct3D 9. See [Vulkan (DXVK)](#vulkan-dxvk).
 - **Backup panel:** F10 opens the same options over the game.
 
 
@@ -92,7 +95,7 @@ Help & Options > Settings & Controls
 | Settings & Controls | Invert Camera Y, Controller Vibration, Mouse Sensitivity, Controller Sensitivity, FOV (right end = 120), the remapping pages, Audio Settings, Display Settings, Graphics Options |
 | Display Settings | Subtitles, brightness, resolution, fullscreen, borderless window, VSync, shadows, SSAO, FXAA, TAA, TAA sharpness, bloom on/off |
 | Graphics Options | Frame rate, frame rate counter, supersampling, texture filter, shadow quality, shadow distance, draw distance, object detail, grass, grass distance, grass brightness |
-| Graphics Options > More Options | Fog, smoke and dust, bloom strength, depth of field, vignette, color grading, button icons, more pads, presets (Clean Image, Original Look, Highest Quality) |
+| Graphics Options > More Options | Fog, smoke and dust, bloom strength, depth of field, vignette, color grading, button icons, more pads, Vulkan (DXVK), presets (Clean Image, Original Look, Highest Quality) |
 
 The game has no motion blur, chromatic aberration or lens flares to switch off. (The glow around muzzle flashes, fires
 and mech engines is part of those effects; Bloom has its own switch and strength.)
@@ -123,6 +126,31 @@ Display Settings > TAA (and F10 > Edges and textures). Off by default.
   where edges already stand out (contrast adaptive sharpening). 0 leaves it as TAA makes it. The sharpening is done on
   a copy for the screen only, so it never builds up from frame to frame.
 - Cost is small: at 4K with 4x supersampling the game still ran at 120 fps with TAA on.
+
+
+Vulkan (DXVK)
+-------
+
+Graphics Options > More Options > Vulkan (DXVK), and F10 > Display. On by default.
+
+- **On:** the game draws through DXVK 3.2.1 (the `dxvk` folder), which turns the game's Direct3D 9 into Vulkan.
+  Frames reach the screen in step with the monitor, so motion can look smoother.
+- **Off:** the game draws with Windows' own Direct3D 9, as it always did.
+- A change takes effect the next time the game starts; until then the row reads RESTART GAME. Nothing in the game
+  folder is swapped: the mod loads DXVK from the `dxvk` folder itself.
+- If Vulkan can't run (the `dxvk` folder is missing, there is no Vulkan driver, or the graphics card is too old for
+  DXVK, which needs Vulkan 1.3), the game starts on Direct3D 9 by itself and F10 says why.
+- **Performance:** tested on a Radeon RX 9070 XT at 4K and 120 fps. Without supersampling both held 120 fps. With 2x
+  supersampling Vulkan ran at about 116, and with 4x at about 70 where Direct3D 9 held 120. With heavy supersampling,
+  turn Vulkan off. In a borderless window Vulkan also doesn't go above the monitor's refresh rate, even with VSync off.
+  Split screen costs more: every player is a whole copy of the game. With four players walking around the ship on
+  Vulkan, player 1 (4x supersampling) ran at about 60 fps and the others at 70 to 85.
+- **Steam emulators:** the Goldberg emulator's `steam_api.dll` has, in some builds, an overlay that crashes the game
+  under DXVK ("requested the Runtime to terminate it in an unusual way"). While Vulkan is on, the mod turns that
+  overlay off with the emulator's own setting, `steam_settings\disable_overlay.txt`, and removes the file again when
+  Vulkan is turned off.
+- DXVK writes `IronBrigade_d3d9.log` next to the game and keeps its shader cache in `%LOCALAPPDATA%\dxvk`.
+- Don't also put a `d3d9.dll` next to `IronBrigade.exe`: the mod loads DXVK itself.
 
 
 Controllers and button icons
@@ -254,6 +282,7 @@ cd source
   and connections), `src/splitview.cpp` (putting every copy's picture on the screen) and `src/splitinput.cpp` (the join
   screen and passing each player's controller, keyboard and mouse to their copy).
 - `tools/gen_padmap.py` packs `third_party/gamecontrollerdb.txt` into `src/padmap_data.h`.
+- `src/renderer.cpp` picks the renderer when the game starts: DXVK from the `dxvk` folder, or Windows' Direct3D 9.
 - Online co-op: `src/online.cpp` (the listen server, the lobby and connection calls the game makes to Steam, LAN
   discovery and the F10 panel) and `src/taa.cpp` for TAA. `p2p/ibnet` is `ibr_net.dll`, in Rust: the world list,
   invite codes and P2P tunnels. It builds for 32-bit Windows with Rust 1.91 or newer and
@@ -274,6 +303,7 @@ Credits
 
 - [SDL](https://www.libsdl.org/) and the [SDL Game Controller DB](https://github.com/mdqinc/SDL_GameControllerDB) (zlib licence)
 - [Dear ImGui](https://github.com/ocornut/imgui) (MIT)
+- `dxvk\d3d9.dll`: [DXVK](https://github.com/doitsujin/dxvk) 3.2.1, unmodified (zlib/libpng licence)
 - `ibr_net.dll`: [iroh](https://github.com/n0-computer/iroh), [tokio](https://tokio.rs/), [rustls](https://github.com/rustls/rustls) and the other Rust crates listed in `THIRD-PARTY-NOTICES.txt`
 - Iron Brigade is by Double Fine Productions. This project is not affiliated with Double Fine.
 
@@ -282,6 +312,12 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.5.0**
+- New: Vulkan (DXVK), on by default. The game draws through DXVK 3.2.1, which runs Direct3D 9 on Vulkan, from the new `dxvk` folder in the zip. Turn it off in Graphics Options > More Options (or F10 > Display) to go back to Windows' own Direct3D 9; it takes effect when the game starts again. If Vulkan can't run on a PC, the game starts on Direct3D 9 by itself.
+- With Vulkan on, the Goldberg Steam emulator's overlay (in the copies of the game that use that emulator) is turned off with its own setting, because it crashes the game under DXVK. Turning Vulkan off turns it back on.
+- Fixed: if the game's window wasn't in front when the game started (started behind another window, or clicked away from while it loaded), the mouse never turned the camera for the rest of that session, even after clicking into the game. The game asks Windows for the mouse only once, at startup; the mod now picks the mouse up as soon as the window is in front.
+- The More Options page has a twelfth row; on it, Back and the controller hints sit a little lower.
 
 **3.4.1**
 - The reticle moves the moment you change the FOV, mid-mission too (in the menus or F10). It used to keep the FOV the mission started with until the next mission or reload.
