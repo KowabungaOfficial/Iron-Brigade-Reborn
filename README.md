@@ -36,6 +36,54 @@ To uninstall, delete `dinput8.dll`, `ibr_net.dll` and the `dxvk` folder (and `Ir
 `IronBrigadeReborn.log` and `IronBrigade_d3d9.log`).
 
 
+Linux and Steam Deck
+-------
+
+Iron Brigade Reborn runs on Linux and the Steam Deck through Proton (Steam's Windows compatibility layer), with the
+same files as on Windows.
+
+> [!NOTE]
+> These steps haven't been tested on Linux or a Steam Deck yet. If something doesn't work, open an
+> [issue](../../issues) and attach `IronBrigadeReborn.log`.
+
+1. Install Iron Brigade in Steam. On a Steam Deck, do steps 2 and 3 in Desktop Mode (Steam button > Power > Switch to
+   Desktop).
+2. Open the game folder: in Steam, right-click Iron Brigade > Manage > Browse local files. It is the folder with
+   `IronBrigade.exe` in it.
+3. Download the zip from the latest release on the [Releases](../../releases) and copy `dinput8.dll`, `ibr_net.dll`
+   and the `dxvk` folder from its `Iron Brigade Reborn` folder next to `IronBrigade.exe`.
+4. Proton uses its own `dinput8.dll` unless it is told to load the one next to the game. In Steam, open Iron Brigade's
+   Properties > General > Launch Options and put in:
+   ```
+   WINEDLLOVERRIDES="dinput8=n,b" %command%
+   ```
+5. Start the game. When the mod is loaded, `IronBrigadeReborn.log` appears next to `IronBrigade.exe`. On a Linux PC,
+   if Steam doesn't offer Play: Properties > Compatibility > Force the use of a specific Steam Play compatibility tool,
+   then pick Proton Experimental or the newest Proton.
+
+To uninstall, delete the same files as on Windows and clear the launch options.
+
+**On a Steam Deck**
+
+- **Display Settings:** 1280x800. **Graphics Options:** Frame rate 60 (90 on a Steam Deck OLED) and Supersampling
+  Off. Grass Distance at Original or Far keeps the frame rate up.
+- **The F10 panel:** the Deck has no F10 key. On Iron Brigade's page in Steam, open the controller settings and set a
+  back button (L4, say) to the keyboard's F10. The panel is where online co-op is hosted and joined.
+- **Typing** an invite code or an address: STEAM + X opens the keyboard.
+- The Deck's controls reach the game as an Xbox pad, so the button icons are Xbox, which match the Deck's A, B, X and Y.
+
+**Notes for Linux**
+
+- **Vulkan (DXVK):** Proton already draws Direct3D 9 with its own DXVK, so the game runs on Vulkan either way: with
+  the setting on it uses the mod's DXVK 3.2.1 from the `dxvk` folder, with it off it uses Proton's.
+- **Button icons:** Steam Input shows most controllers to the game as an Xbox pad, so Automatic picks Xbox icons. With
+  a PlayStation pad, set **Button Icons** to PlayStation.
+- **Online co-op** works as on Windows, and Linux and Windows players can play together (the same rules about versions
+  apply). There is no Windows Firewall to allow.
+- **Split screen** doesn't work on Linux: it puts each player's picture on the screen with a Windows feature (DWM
+  thumbnails) that Proton doesn't have.
+
+
 Features
 -------
 
