@@ -23,7 +23,14 @@ static uint8_t* Window() { uint8_t* d = Device(); return d ? *(uint8_t**)(d + 8)
 static uint8_t* Renderer() { return s_ssaaOk ? *(uint8_t**)VA(0xd4709c) : nullptr; }
 static HWND GameWindow() { uint8_t* w = Window(); return w ? *(HWND*)(w + 4) : nullptr; }
 static bool Fullscreen() { uint8_t* d = Device(); return d && (*(uint32_t*)(d + 0xbc) & 4); }
-bool DisplayBorderless() { return s_on && cfg.borderless && Device() && !Fullscreen(); }
+#ifdef DIAG
+static volatile LONG s_uwW, s_uwH;      // test builds: the game in a window of this size, at the mode of this size
+void DisplayDiagUltrawide(int w, int h) { InterlockedExchange(&s_uwH, h); InterlockedExchange(&s_uwW, w); }
+#define UW_OFF (!s_uwW)
+#else
+#define UW_OFF true
+#endif
+bool DisplayBorderless() { return s_on && cfg.borderless && Device() && !Fullscreen() && UW_OFF; }
 
 // Largest factor up to `want` whose buffers the graphics card can hold at this size.
 static int Fit(int want, UINT w, UINT h) {
@@ -86,6 +93,13 @@ static void StayWindowed(D3DPRESENT_PARAMETERS* p, HWND devWin, const char* when
 void DisplayBeforeReset(void* pp, HWND devWin) {
     auto* p = (D3DPRESENT_PARAMETERS*)pp; HWND h = p->hDeviceWindow ? p->hDeviceWindow : devWin; RECT r;
     StayWindowed(p, devWin, "the display stays");
+#ifdef DIAG
+    if (s_uwW) { p->Windowed = TRUE; p->FullScreen_RefreshRateInHz = 0; p->BackBufferWidth = s_uwW; p->BackBufferHeight = s_uwH;
+        p->PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE; if (uint8_t* d = Device()) *(uint32_t*)(d + 0xbc) &= ~4u;
+        s_bbW = s_uwW; s_bbH = s_uwH;
+        if (uint8_t* d = Device()) { Log("Test: ultrawide window %ldx%ld (the game's mode was %ux%u)", s_uwW, s_uwH, *(UINT*)(d + 0x108), *(UINT*)(d + 0x10c)); *(UINT*)(d + 0x108) = s_uwW; *(UINT*)(d + 0x10c) = s_uwH; }
+        return; }
+#endif
     { unsigned gw, gh; if (SplitWindowed(&gw, &gh)) { p->Windowed = TRUE; p->FullScreen_RefreshRateInHz = 0; p->BackBufferWidth = gw; p->BackBufferHeight = gh;
         p->PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE; if (uint8_t* d = Device()) *(uint32_t*)(d + 0xbc) &= ~4u; } }
     if (s_on && p->Windowed && cfg.borderless && h && MonitorRect(h, &r)) {
@@ -179,6 +193,23 @@ void DisplayPump() {
         else if (was) { Restyle(false); Switch(); Log("Borderless window off: back to fullscreen"); }
     }
     if (s_wantRebuild && InterlockedExchange(&s_wantRebuild, 0)) { Rebuild(w); Log("Display rebuilt for split screen"); }
+#ifdef DIAG
+    static LONG uwDone; if (s_uwW && uwDone != s_uwW * 7 + s_uwH && *(int*)(w + 0x6a4) == -1 && !*(uint8_t*)(d + 0x1b9)) {
+        int n = *(int*)(w + 0x69c), best = -1; uint8_t* list = *(uint8_t**)(w + 0x6a0);
+        for (int i = 0; list && i < n && i < 512; i++) { uint32_t* m = *(uint32_t**)(list + i * 28 + 0xc); if (m && (LONG)m[0] == s_uwW && (LONG)m[1] == s_uwH) best = i; }
+        Log("Test: ultrawide mode %ldx%ld is mode %d of the game's %d", s_uwW, s_uwH, best, n);
+        uwDone = s_uwW * 7 + s_uwH;
+        if (best >= 0) *(int*)(w + 0x6a4) = best; else Rebuild(w);
+    }
+    if (s_uwW) { *(UINT*)(d + 0x108) = s_uwW; *(UINT*)(d + 0x10c) = s_uwH; }    // the game's mode, as on an ultrawide screen (it puts the desktop's back)
+    if (s_uwW) { HWND h = GameWindow(); RECT c, r; static DWORD last; DWORD t = GetTickCount();
+        if (h && t - last > 1000 && GetClientRect(h, &c) && (c.right != s_uwW || c.bottom != s_uwH) && MonitorRect(h, &r)) { last = t;
+            RECT a = { 0, 0, s_uwW, s_uwH }; AdjustWindowRect(&a, 0xca0000, FALSE); int cx = a.right - a.left, cy = a.bottom - a.top;
+            if (IsZoomed(h)) ShowWindow(h, SW_RESTORE);
+            o_SetWindowLongA(h, GWL_STYLE, (GetWindowLongA(h, GWL_STYLE) & ~(WS_POPUP | WS_MAXIMIZE)) | 0xca0000);
+            o_SetWindowPos(h, HWND_NOTOPMOST, r.left + ((r.right - r.left) - cx) / 2, r.top + ((r.bottom - r.top) - cy) / 2, cx, cy, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+            RECT c2; GetClientRect(h, &c2); Log("Test: window sized for %ldx%ld: client %ldx%ld, style %08lx", s_uwW, s_uwH, c2.right, c2.bottom, GetWindowLongA(h, GWL_STYLE)); } }
+#endif
     // keep a borderless window covering its screen (after the screen's resolution changes, for example)
     static DWORD last; static int tries; DWORD t = GetTickCount();
     if (DisplayBorderless() && t - last > 1000) { last = t; HWND h = GameWindow(); RECT r, wr;

@@ -42,6 +42,9 @@ Features
 - **High frame rate:** 30, 60, 90, 120 (default), 144, 165 or 240 fps, with the game's
   simulation running at the same rate and at normal speed.
 - **Resolution and view:** 4K and every other mode your screen offers; FOV slider up to 120, with the reticle moving lower as the FOV widens, the moment you change it (mid-mission too).
+- **Ultrawide:** on screens wider than 16:9 (21:9, 32:9) the menus and HUD are shown whole instead of cut off at the
+  top and bottom, the HUD's corner pieces sit at the screen's edges (an F10 switch keeps them in the middle), and the
+  markers over the world line up with what they mark across the whole width.
 - **Borderless window:** the game fills the screen without a frame, at your desktop
   resolution, so switching to other windows is instant. VSync works there too. Alt+Enter
   and the game's own Fullscreen setting switch between it and fullscreen.
@@ -316,6 +319,14 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.5.4**
+- Ultrawide screens (anything wider than 16:9, such as 2560x1080, 3440x1440 or 5120x1440). The game fitted its menus and HUD to the screen's width, so on a wider screen it cut off their top and bottom: the title, the main menu's heading and parts of the HUD were off-screen. They are now shown whole, at the screen's height.
+- The HUD's corner and side pieces move out to the screen's edges, the way the game moves them in for 4:3 screens: the weapon bars, emplacements, health gauge, kills and XP, voice chat, the ship's rank and pilot list, the selected mission and its countdown, text chat, system messages and the loading screen's tip. The "you're down" overlay covers the whole width. Menus (pause, options, the mission board, mission results) stay in the middle at 16:9, with the world or black at the sides. Turning off **HUD at screen edges** (Graphics Options > More Options, and the F10 panel; on by default) keeps the HUD in the middle instead.
+- Markers over the world (names over trenches and people, objectives, the ship's signs) are placed where the world point is on the screen. The game placed them for a 16:9 picture, so on a wide screen they sat too far above or below what they mark.
+- Fixed: the 3D picture could come out stretched sideways (people looked wide) on a wide screen. The game gives each camera the size of its window when the camera is made, and a camera made before the window changed size kept the old shape. Cameras now take the window's current size, so a wider screen shows more of the world at the sides (the field of view stays the same up and down).
+- Where no world is drawn behind a menu (the title screen), the sides are black instead of grey.
+- 16:9 and 16:10 screens are unchanged (on 16:10, markers now line up exactly too). Split screen keeps its HUD in the middle of each player's part. Tested in game at 3440x1440 (title, menus, the mouse in menus, the ship, a co-op mission and its results) and at 3200x900, 32:9 (title, menus, the ship).
 
 **3.5.3**
 - Online co-op no longer needs everyone at the same frame rate. Players with other players in their game all update the game 60 times a second (the game's simulation has to stay step for step between players), and a player whose frame rate is higher still sees their own: the game draws frames between updates, with every model, bone and the camera placed between the last two updates (smoothed frames). A player at 60 or below just sees their own rate. Smoothing turns itself off where it can't help: at or below 60 fps, or when the screen shows no more frames than there are updates. In testing, a host at 120 fps and a player set to 240 fps (on a 120 Hz screen) stayed in step through two whole missions, both drawing 120 fps. Different screen sizes and shapes were already fine.

@@ -73,6 +73,7 @@ static void SetOpen(bool o) {
 static LRESULT CALLBACK Hook_WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     bool keyMsg = m == WM_KEYDOWN || m == WM_SYSKEYDOWN || m == WM_KEYUP || m == WM_SYSKEYUP;
     if (m == WM_DESTROY) s_dev = nullptr;          // the game is closing: stop looking at its device
+    if (m == WM_SIZE && LOWORD(l) && HIWORD(l)) { extern void WindowSizeSeen(int, int); WindowSizeSeen(LOWORD(l), HIWORD(l)); }
 #ifdef BENCH
     if (m == WM_KEYDOWN && w == VK_F12) { b_skip = b_skip == 2 ? 0 : 2; Log("interface only %d", (int)b_skip); return 0; }
     if (m == WM_KEYDOWN && w == VK_F11) { b_skip = !b_skip; Log("draw calls %s", b_skip ? "skipped" : "on"); return 0; }
@@ -251,6 +252,7 @@ static void DrawPanel() {
         ImGui::SeparatorText("Display");
         { bool b = DisplayBorderless(); if (ImGui::Checkbox("Borderless window", &b)) DisplaySetBorderless(b); }
         Tip("A window without a frame that covers the whole screen, at your desktop resolution. Switching away from the game is instant. Turning it off goes back to fullscreen.");
+        Check("HUD at screen edges", &cfg.hudEdges, "On a screen wider than 16:9 (ultrawide), the HUD's corner and side parts (weapons, health, emplacements, the ship's rank and pilot list, text chat) sit at the screen's edges. Off: they stay in the middle 16:9 part, as on a 16:9 screen. Menus are always shown whole in the middle.");
         static const char* ss[] = { "Off", "2x", "4x" }; int si = cfg.ssaa >= 4 ? 2 : cfg.ssaa >= 2 ? 1 : 0;
         if (ImGui::BeginCombo("Supersampling", ss[si])) { for (int i = 0; i < 3; i++) if (ImGui::Selectable(ss[i], i == si)) { cfg.ssaa = i == 2 ? 4 : i == 1 ? 2 : 1; s_dirty = true; } ImGui::EndCombo(); }
         Tip("The game's own anti-aliasing: draws the picture at a higher resolution and scales it down. 2x draws twice the pixels, 4x four times. Very sharp edges, but heavy at 4K.");
@@ -584,18 +586,15 @@ static void TraceDraw(IDirect3DDevice9* d, const char* kind, UINT prims) {
     fputc('\n', s_tf);
 }
 #define TRACE(k, n) TraceDraw(d, k, n)
+static bool TraceClear(DWORD fl, D3DCOLOR c, float z) { if (s_trace && s_tf) fprintf(s_tf, "      Clear flags %lx color %08lx z %g\n", fl, (unsigned long)c, z); return true; }
 typedef HRESULT (WINAPI *SRT_t)(IDirect3DDevice9*, DWORD, IDirect3DSurface9*); static SRT_t o_SRT;
 typedef HRESULT (WINAPI *SR_t)(IDirect3DDevice9*, IDirect3DSurface9*, const RECT*, IDirect3DSurface9*, const RECT*, D3DTEXTUREFILTERTYPE); static SR_t o_SR;
-typedef HRESULT (WINAPI *CL_t)(IDirect3DDevice9*, DWORD, const D3DRECT*, DWORD, D3DCOLOR, float, DWORD); static CL_t o_CL;
 static HRESULT WINAPI Hook_SRT(IDirect3DDevice9* d, DWORD i, IDirect3DSurface9* r) {
     Reentry re(37); if (re.again) return ((SRT_t)s_real[37])(d, i, r);
     if (s_trace && s_tf) { char a[96]; SurfDesc(r, a, sizeof a); fprintf(s_tf, "      SetRenderTarget %lu [%s]\n", i, a); } return o_SRT(d, i, r); }
 static HRESULT WINAPI Hook_SR(IDirect3DDevice9* d, IDirect3DSurface9* a, const RECT* ra, IDirect3DSurface9* b, const RECT* rb, D3DTEXTUREFILTERTYPE f) {
     Reentry re(34); if (re.again) return ((SR_t)s_real[34])(d, a, ra, b, rb, f);
     if (s_trace && s_tf) { char x[96], y[96]; SurfDesc(a, x, sizeof x); SurfDesc(b, y, sizeof y); fprintf(s_tf, "      StretchRect [%s] -> [%s] filter %d\n", x, y, (int)f); } return o_SR(d, a, ra, b, rb, f); }
-static HRESULT WINAPI Hook_CL(IDirect3DDevice9* d, DWORD n, const D3DRECT* r, DWORD fl, D3DCOLOR c, float z, DWORD st) {
-    Reentry re(43); if (re.again) return ((CL_t)s_real[43])(d, n, r, fl, c, z, st);
-    if (s_trace && s_tf) fprintf(s_tf, "      Clear flags %lx color %08lx z %g\n", fl, (unsigned long)c, z); return o_CL(d, n, r, fl, c, z, st); }
 static void TracePresent() {
     if (s_trace) { s_trace = 0; if (s_tf) { fprintf(s_tf, "Present\n"); fclose(s_tf); s_tf = nullptr; } if (s_sf) { fclose(s_sf); s_sf = nullptr; } Log("test: frame traced, %d draws", s_tdraw); }
     if (InterlockedExchange(&s_traceReq, 0)) { char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\IronBrigadeFrame.txt", ModDir()); s_tf = fopen(p, "w");
@@ -603,7 +602,21 @@ static void TracePresent() {
 }
 #else
 #define TRACE(k, n) ((void)0)
+static bool TraceClear(DWORD, D3DCOLOR, float) { return true; }
 #endif
+// The picture's own clear: on a screen wider than 16:9 the menus are shown in the middle, and where no 3D world is drawn
+// behind them (the title screen, loading) the sides show what the game cleared the picture to, a grey. Black there.
+typedef HRESULT (WINAPI *CL_t)(IDirect3DDevice9*, DWORD, const D3DRECT*, DWORD, D3DCOLOR, float, DWORD); static CL_t o_CL;
+bool WideShape(int w, int h);
+static HRESULT WINAPI Hook_CL(IDirect3DDevice9* d, DWORD n, const D3DRECT* r, DWORD fl, D3DCOLOR c, float z, DWORD st) {
+    Reentry re(43); if (re.again) return ((CL_t)s_real[43])(d, n, r, fl, c, z, st);
+    TraceClear(fl, c, z);
+    if ((fl & D3DCLEAR_TARGET) && !n && (c & 0xffffff) && s_w && s_h && WideShape((int)s_w, (int)s_h)) {
+        IDirect3DSurface9 *rt = nullptr, *bb = nullptr;
+        if (SUCCEEDED(d->GetRenderTarget(0, &rt)) && SUCCEEDED(d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) && rt == bb) c &= 0xff000000;
+        if (rt) rt->Release(); if (bb) bb->Release();
+    }
+    return o_CL(d, n, r, fl, c, z, st); }
 #ifdef DIAG
 static void LogNames(const DWORD* t, const char* what, void* sh) {   // test builds: every new parameter name, once
     static char seen[24000]; static size_t used; static int shown;
@@ -675,9 +688,9 @@ static void HookDevice(IDirect3DDevice9* d) {
                        { 91, (void*)Hook_CreateVS, (void**)&o_CreateVS }, { 106, (void*)Hook_CreatePS, (void**)&o_CreatePS },
                        { 107, (void*)Hook_SetPS, (void**)&o_SetPS }, { 92, (void*)Hook_SetVS, (void**)&o_SetVS }, { 81, (void*)Hook_DrawP, (void**)&o_DrawP }, { 82, (void*)Hook_DrawIP, (void**)&o_DrawIP },
                        { 83, (void*)Hook_DrawPUP, (void**)&o_DrawPUP }, { 84, (void*)Hook_DrawIPUP, (void**)&o_DrawIPUP }
-                       , { 39, (void*)Hook_SDS, (void**)&o_SDS }
+                       , { 39, (void*)Hook_SDS, (void**)&o_SDS }, { 43, (void*)Hook_CL, (void**)&o_CL }
 #ifdef DIAG
-                       , { 37, (void*)Hook_SRT, (void**)&o_SRT }, { 34, (void*)Hook_SR, (void**)&o_SR }, { 43, (void*)Hook_CL, (void**)&o_CL }
+                       , { 37, (void*)Hook_SRT, (void**)&o_SRT }, { 34, (void*)Hook_SR, (void**)&o_SR }
 #endif
                        };
     void** v = *(void***)d; bool again = false;
@@ -717,12 +730,30 @@ static HRESULT WINAPI Hook_CreateDevice(IDirect3D9* o, UINT ad, D3DDEVTYPE ty, H
 #endif
     HWND win = p->hDeviceWindow ? p->hDeviceWindow : w;
     if (win && win != s_hwnd) { s_hwnd = win; o_WndProc = (WNDPROC)SetWindowLongPtrA(win, GWLP_WNDPROC, (LONG_PTR)Hook_WndProc); }
+    { extern void WindowSizeSeen(int, int); RECT c; if (win && GetClientRect(win, &c) && c.right > 0 && c.bottom > 0) WindowSizeSeen(c.right, c.bottom); }
     return h;
 }
+#ifdef DIAG
+// Test builds: ultrawide display modes added to the graphics card's list, so a 16:9 screen can show the game in a 21:9
+// or 32:9 window ("cfg uw W H").
+static const struct { UINT w, h; } kFakeModes[] = { { 3440, 1440 }, { 2560, 1080 }, { 3200, 900 } };
+typedef UINT (WINAPI *ModeCount_t)(IDirect3D9*, UINT, D3DFORMAT); static ModeCount_t o_ModeCount;
+typedef HRESULT (WINAPI *EnumModes_t)(IDirect3D9*, UINT, D3DFORMAT, UINT, D3DDISPLAYMODE*); static EnumModes_t o_EnumModes;
+static UINT WINAPI Hook_ModeCount(IDirect3D9* o, UINT a, D3DFORMAT f) { UINT n = o_ModeCount(o, a, f); return n ? n + 3 : 0; }
+static HRESULT WINAPI Hook_EnumModes(IDirect3D9* o, UINT a, D3DFORMAT f, UINT i, D3DDISPLAYMODE* m) {
+    UINT n = o_ModeCount(o, a, f); if (i < n || !m) return o_EnumModes(o, a, f, i, m);
+    if (i - n >= 3) return D3DERR_INVALIDCALL;
+    HRESULT h = o_EnumModes(o, a, f, 0, m); if (FAILED(h)) return h;
+    m->Width = kFakeModes[i - n].w; m->Height = kFakeModes[i - n].h; m->RefreshRate = 120; return D3D_OK;
+}
+#endif
 IUnknown* WINAPI Hook_Direct3DCreate9(UINT sdk) {
     static bool once = false; if (!once) { once = true; InitializeCriticalSection(&s_cs);
         if (HMODULE m = LoadLibraryA("winmm.dll")) if (auto f = (UINT(WINAPI*)(UINT))GetProcAddress(m, "timeBeginPeriod")) f(1); }   // 1 ms sleeps, needed for even pacing above 60 fps
     IDirect3D9* o = RendererCreate(sdk); if (!o) { Log("Direct3DCreate9 failed"); return nullptr; }
     void** v = *(void***)o; if (v[16] != (void*)Hook_CreateDevice) { o_CreateDevice = (CreateDevice_t)v[16]; WritePtr(&v[16], (void*)Hook_CreateDevice); }
+#ifdef DIAG
+    if (v[6] != (void*)Hook_ModeCount) { o_ModeCount = (ModeCount_t)v[6]; WritePtr(&v[6], (void*)Hook_ModeCount); o_EnumModes = (EnumModes_t)v[7]; WritePtr(&v[7], (void*)Hook_EnumModes); }
+#endif
     return o;
 }

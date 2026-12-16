@@ -117,9 +117,10 @@ def gpFill():
     this.gpToggle(b.r7, 15, "MORE PADS")
     this.gpToggle(b.r8, 26, "VULKAN (DXVK)")
     this.gpVulkanLabel(b.r8)
-    this.gpButton(b.r9, "PRESET: CLEAN IMAGE", "gpClean")
-    this.gpButton(b.r10, "PRESET: ORIGINAL LOOK", "gpOriginal")
-    this.gpButton(b.r11, "PRESET: HIGHEST QUALITY", "gpHighest")
+    this.gpToggle(b.r9, 27, "HUD AT SCREEN EDGES")
+    this.gpButton(b.r10, "PRESET: CLEAN IMAGE", "gpClean")
+    this.gpButton(b.r11, "PRESET: ORIGINAL LOOK", "gpOriginal")
+    this.gpButton(b.r12, "PRESET: HIGHEST QUALITY", "gpHighest")
 P.gpFill = gpFill
 
 def gpClean():
@@ -197,7 +198,7 @@ def setupMenuControls():
     a = this.page6
     b = this.page7
     la = [a.r0, a.r1, a.r2, a.r3, a.r4, a.r5, a.r6, a.r7, a.r8, a.r9, a.r10, a.r11]
-    lb = [b.r0, b.r1, b.r2, b.r3, b.r4, b.r5, b.r6, b.r7, b.r8, b.r9, b.r10, b.r11]
+    lb = [b.r0, b.r1, b.r2, b.r3, b.r4, b.r5, b.r6, b.r7, b.r8, b.r9, b.r10, b.r11, b.r12]
     if this.m_bIsGamepad == False:
         if this.iPage == 6: la.push(this.backButton)
         if this.iPage == 7: lb.push(this.backButton)
@@ -208,16 +209,18 @@ def setupMenuControls():
 P.setupMenuControls = setupMenuControls
 
 # A twelfth row (the Graphics and Display pages) reaches down to the Back and Save buttons and the controller hint bar:
-# on those pages and the mod's others they sit lower.
+# on those pages and the mod's others they sit lower, and on More Options (thirteen rows) one row lower again.
 def gpLower(on):
     if this.gpBackY == None:
         this.gpBackY = this.backButton._y
         this.gpSaveY = this.saveButton._y
         this.gpHintY = this.hintbar._y
     if on:
-        this.backButton._y = this.gpBackY + LOWER
-        this.saveButton._y = this.gpSaveY + LOWER
-        this.hintbar._y = this.gpHintY + LOWER
+        d = LOWER
+        if this.iPage == 7: d = DEEPER
+        this.backButton._y = this.gpBackY + d
+        this.saveButton._y = this.gpSaveY + d
+        this.hintbar._y = this.gpHintY + d
     else:
         this.backButton._y = this.gpBackY
         this.saveButton._y = this.gpSaveY

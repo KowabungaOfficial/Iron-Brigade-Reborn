@@ -16,7 +16,7 @@ P6,P7,INIT,PANEL,PANEL1,PANEL6,PANEL7=900,901,902,906,907,908,909
 exec(open('layout.py').read())
 def y(t,k): return SLOTS[k]+OFF[t]
 # ROW(TOG,5) in menu.py stands for where a toggle goes in row 5
-src=re.sub(r'ROW\((\w+),\s*(\d+)\)',lambda m:repr(round(y(globals()[m.group(1)],int(m.group(2))),2)),open('menu.py').read()).replace('LOWER',repr(LOWER))
+src=re.sub(r'ROW\((\w+),\s*(\d+)\)',lambda m:repr(round(y(globals()[m.group(1)],int(m.group(2))),2)),open('menu.py').read()).replace('DEEPER',repr(DEEPER)).replace('LOWER',repr(LOWER))
 code=C().body(ast.parse(src).body,False)
 def bits(vals):                      # signed values packed with one shared width (as SWF records want)
     n=max(1,max(abs(v).bit_length() for v in vals)+1); return n
@@ -49,7 +49,7 @@ def mkpanel(cid,first=None,rows=10,buttons=()):  # background, any column-line p
         d+=cut(dep,23,LINES[k]-0.5,487,LINES[k+1]+1,0,dy)
         if k in buttons: d+=cut(dep+2,DIV_X-DIV_W/2,LINES[k]-0.5,DIV_X+DIV_W/2,LINES[k+1]+1,DIV_SHIFT,dy)
     return tag(39,struct.pack('<HH',cid,1)+d+tag(1,b'')+tag(0,b''))
-panel=mkpanel(PANEL,None,12)+mkpanel(PANEL1,5)+mkpanel(PANEL6,None,12,(11,))+mkpanel(PANEL7,9,12,(10,11))
+panel=mkpanel(PANEL,None,12)+mkpanel(PANEL1,5)+mkpanel(PANEL6,None,12,(11,))+mkpanel(PANEL7,None,13,(10,11,12))
 defs=page(P6,ROWS6,PANEL6)+page(P7,ROWS7,PANEL7)
 places=place(360,P6,-23,0,'page6')+place(365,P7,-23,0,'page7')
 # Display page (sprite 88): the composite background with an eleventh and twelfth row, no "ADVANCED" heading, Borderless
