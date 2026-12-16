@@ -1,4 +1,4 @@
-IRON BRIGADE REBORN 3.5.3
+IRON BRIGADE REBORN 3.5.4
 =========================
 
 INSTALL
@@ -35,7 +35,7 @@ Help & Options > Settings & Controls
   detail, grass, grass distance, grass brightness.
 - GRAPHICS OPTIONS > MORE OPTIONS: fog, smoke and dust, bloom strength,
   depth of field, vignette, color grading, button icons, more pads on/off,
-  VULKAN (DXVK) on/off, and three one-click presets.
+  VULKAN (DXVK) on/off, HUD AT SCREEN EDGES, and three one-click presets.
 - Dragging a slider all the way to the right gives its maximum.
 Motion blur, chromatic aberration and lens flares are not in this game
 (the glow around muzzle flashes, fires and engines is part of those
@@ -165,6 +165,16 @@ SPLIT SCREEN (2 TO 4 PLAYERS ON ONE PC)
 - The other copies use player 1's settings with supersampling at most 2X.
   Every player is a whole copy of the game: four players at 4K need a
   strong PC, and lower supersampling helps most.
+
+ULTRAWIDE (21:9, 32:9)
+- Menus and the HUD are shown whole, never cut off at the top and bottom.
+- The HUD's corner pieces (weapons, health, emplacements, rank, pilots,
+  text chat) sit at the screen's edges. GRAPHICS OPTIONS > MORE OPTIONS >
+  HUD AT SCREEN EDGES off keeps them in the middle 16:9 part instead.
+- The 3D picture is never stretched: a wider screen shows more of the
+  world at the sides.
+- Menus stay in the middle at 16:9. Markers over the world line up across
+  the whole width.
 
 FIRST LAUNCH
 - Display Settings > Resolution: pick 3840x2160 with the highest Hz listed.

@@ -117,6 +117,27 @@ bool SplitViewHostSize(unsigned* w, unsigned* h) {
     *w = t[1].right - t[1].left; *h = t[1].bottom - t[1].top; return *w > 0 && *h > 0;
 }
 
+// ------------------------------------------------------------ cameras that missed a change of the window's size
+// The game gives a camera the size of the window it draws in when the camera is made, and works out the picture's shape
+// from it. A camera made while the window had another size (before the display mode changed, or before a borderless
+// window was put at the screen's size) kept that size, and its picture came out stretched to the window's new shape:
+// people looked wide on an ultrawide screen. A camera the size the game's window had earlier is given its size now.
+static volatile LONG s_winW, s_winH;                                 // the game window's size now
+static LONG s_seenW[16], s_seenH[16]; static int s_nSeen;            // sizes it had before (from its own size messages)
+void WindowSizeSeen(int w, int h) {      // the game window's thread (its size messages), and when the device is made
+    if (w <= 0 || h <= 0 || (w == s_winW && h == s_winH)) return;
+    if (s_winW > 0) { int i = 0; while (i < s_nSeen && !(s_seenW[i] == s_winW && s_seenH[i] == s_winH)) i++;
+        if (i == s_nSeen) { int k = s_nSeen < 16 ? s_nSeen++ : 15; s_seenW[k] = s_winW; s_seenH[k] = s_winH; } }
+    InterlockedExchange(&s_winH, h); InterlockedExchange(&s_winW, w);
+}
+static bool FixStaleCamera(uint32_t* wh, uint8_t* cam) {
+    LONG w = s_winW, h = s_winH; if (w <= 0 || h <= 0 || (wh[0] == (uint32_t)w && wh[1] == (uint32_t)h)) return false;
+    for (int i = 0; i < s_nSeen; i++) if (wh[0] == (uint32_t)s_seenW[i] && wh[1] == (uint32_t)s_seenH[i]) {
+        static int told; if (told++ < 8) Log("A camera still had the window's earlier size %ux%u: now %ldx%ld", wh[0], wh[1], w, h);
+        wh[0] = w; wh[1] = h; *(int32_t*)(cam + 0x510) = -1; *(int32_t*)(cam + 0x514) = -1; return true; }
+    return false;
+}
+
 // ------------------------------------------------------------ player 1's cameras (September build)
 // The game gives its cameras the size of the window they draw in and works out the picture's shape from that. Player
 // 1's window stays the size of the whole screen while split screen shows player 1 in a part of it, so player 1's
@@ -132,8 +153,9 @@ extern "C" void __cdecl FixCameraSize(uint8_t* cam) {
       for (; i < n; i++) if (sc[i] == cam && sw[i] == wh[0] && sh[i] == wh[1]) break;
       if (i == n && n < 48) { sc[n] = cam; sw[n] = wh[0]; sh[n] = wh[1]; n++; Log("Camera %p: %ux%u", cam, wh[0], wh[1]); } }
 #endif
+    if (!s_viewOn) { FixStaleCamera(wh, cam); return; }
     uint32_t fw = (uint32_t)s_fullW, fh = (uint32_t)s_fullH, tw = (uint32_t)s_tileW, th = (uint32_t)s_tileH;
-    if (!s_viewOn || !fw || !fh || !tw || !th || (fw == tw && fh == th)) return;    // (when the split ends the game resizes them itself)
+    if (!fw || !fh || !tw || !th || (fw == tw && fh == th)) return;    // (when the split ends the game resizes them itself)
     bool split = SplitNetMode() != 2;
     uint32_t fromW = split ? fw : tw, fromH = split ? fh : th;
     if (wh[0] != fromW || wh[1] != fromH) return;
@@ -307,28 +329,43 @@ void SoundCheck() {                      // main thread, player 1's copy
 // ------------------------------------------------------------ menus and HUD fit inside each player's part of the screen
 // The game shows its Flash menus "no border": at a wide part such as 3840x1080 they are scaled to the width and cut off
 // at the top and bottom. In split screen they are shown whole ("show all"), centred, with the game world at the sides.
-static void* s_movies[64]; static int s_nMovies;
+// The same on any screen wider than 16:9 (an ultrawide screen; wide.cpp moves the HUD's side elements to its edges).
 typedef void(__fastcall* SetViewport_t)(void*, void*, const void*); static SetViewport_t o_SetViewport;
 typedef void(__fastcall* SetScale_t)(void*, void*, int); static SetScale_t o_SetScale;
-static bool FitMenus() { return SplitGuest() || s_viewOn; }
+bool SplitFitMenus() { return SplitGuest() || s_viewOn; }
+bool WideShape(int w, int h);
+static struct Movie { void* m; int w, h; bool fitted; } s_mv[128]; static int s_nMv, s_nextMv;
+static CRITICAL_SECTION s_mvLock;        // (the loading screen's movie is set up on the loading thread)
+struct MvLock { MvLock() { EnterCriticalSection(&s_mvLock); } ~MvLock() { LeaveCriticalSection(&s_mvLock); } };
+static Movie* FindMovie(void* m, bool add) {
+    for (int i = 0; i < s_nMv; i++) if (s_mv[i].m == m) return &s_mv[i];
+    if (!add) return nullptr;
+    Movie* v = s_nMv < 128 ? &s_mv[s_nMv++] : &s_mv[s_nextMv++ % 128];   // (a movie that is gone leaves its place)
+    v->m = m; v->w = v->h = 0; v->fitted = false; return v;
+}
+static bool FitWhole(const Movie* v) { return SplitFitMenus() || (v && WideShape(v->w, v->h)); }
 static void FixScale(void* m) {
-    int* mode = (int*)((uint8_t*)m + 0x80); int i = 0; while (i < s_nMovies && s_movies[i] != m) i++;
-    if (FitMenus() && *mode == 3) { *mode = 1; if (i == s_nMovies && s_nMovies < 64) s_movies[s_nMovies++] = m; }
-    else if (!FitMenus() && i < s_nMovies) { if (*mode == 1) *mode = 3; s_movies[i] = s_movies[--s_nMovies]; }
+    int* mode = (int*)((uint8_t*)m + 0x80); Movie* v = FindMovie(m, true);
+    if (FitWhole(v) && *mode == 3) { *mode = 1; v->fitted = true; }
+    else if (!FitWhole(v) && v->fitted) { if (*mode == 1) *mode = 3; v->fitted = false; }
 }
 static void __fastcall Hook_SetViewport(void* m, void* edx, const void* vp) {
+    const int* v = (const int*)vp;
 #ifdef DIAG
-    static int n; const int* v = (const int*)vp; if (n++ < 40) Log("Flash viewport %p: buffer %dx%d at %d,%d size %dx%d, mode %d", m, v[0], v[1], v[2], v[3], v[4], v[5], *(int*)((uint8_t*)m + 0x80));
+    static int n; if (n++ < 40) Log("Flash viewport %p: buffer %dx%d at %d,%d size %dx%d, mode %d", m, v[0], v[1], v[2], v[3], v[4], v[5], *(int*)((uint8_t*)m + 0x80));
 #endif
-    FixScale(m); o_SetViewport(m, edx, vp);
+    { MvLock l; if (Movie* mv = FindMovie(m, true)) { mv->w = v[4]; mv->h = v[5]; } FixScale(m); }
+    o_SetViewport(m, edx, vp);
 }
 static void __fastcall Hook_SetScale(void* m, void* edx, int mode) {
-    if (mode == 3 && FitMenus()) { o_SetScale(m, edx, 1); FixScale(m); return; }
-    int i = 0; while (i < s_nMovies && s_movies[i] != m) i++; if (i < s_nMovies) s_movies[i] = s_movies[--s_nMovies];
+    bool whole;
+    { MvLock l; Movie* v = FindMovie(m, false); whole = mode == 3 && FitWhole(v); if (v && !whole) v->fitted = false; }
+    if (whole) { o_SetScale(m, edx, 1); MvLock l; FixScale(m); return; }
     o_SetScale(m, edx, mode);
 }
 static void HookMenus() {
     if (g_build != 9) return;
+    InitializeCriticalSection(&s_mvLock);
     void** vt = (void**)(0xb97b24 + g_delta);                      // the Flash movie's table (September build)
     if (vt[20] != (void*)(0x921d30 + g_delta) || vt[22] != (void*)(0x91b6d0 + g_delta)) { Log("Split screen: menu fitting not found"); return; }
     o_SetViewport = (SetViewport_t)vt[20]; o_SetScale = (SetScale_t)vt[22];

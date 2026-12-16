@@ -3,6 +3,7 @@
 #include "common.h"
 #include <string.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include "menu_data.h"
 #include "pause_data.h"
 #include "hud_data.h"
@@ -21,7 +22,7 @@ void ApplyPreset(int n) {
     if (n == 1) { cfg.dof = cfg.vignette = 0; return; }
     if (n == 3) { cfg.drawDistance = 2; cfg.lodDistance = 2; cfg.shadowDistance = 2; cfg.grass = 1; cfg.grassReach = 3; cfg.shadowRes = 1; cfg.anisotropy = 16; return; }
     if (n != 4) d.padSens = cfg.padSens;           // presets leave the controller alone; Restore Defaults resets it
-    d.frameRate = cfg.frameRate; d.menuKey = cfg.menuKey; d.showFps = cfg.showFps; d.morePads = cfg.morePads; d.buttonIcons = cfg.buttonIcons; d.borderless = cfg.borderless; d.splitLayout = cfg.splitLayout; d.vulkan = cfg.vulkan;
+    d.frameRate = cfg.frameRate; d.menuKey = cfg.menuKey; d.showFps = cfg.showFps; d.morePads = cfg.morePads; d.buttonIcons = cfg.buttonIcons; d.borderless = cfg.borderless; d.splitLayout = cfg.splitLayout; d.vulkan = cfg.vulkan; d.hudEdges = cfg.hudEdges;
     if (n == 2) { d.dof = d.vignette = 1; d.anisotropy = 0; d.grassBright = 100; }
     cfg = d;
 }
@@ -39,11 +40,13 @@ static float GetValue(int id) {
     case 18: return DisplayBorderless() ? 1.0f : 0.0f;
     case 19: return cfg.padSens;
     case 23: return (float)cfg.grassBright;  case 24: return (float)cfg.taa;   case 25: return (float)cfg.taaSharp;
-    case 26: return (float)cfg.vulkan;
+    case 26: return (float)cfg.vulkan;   case 27: return (float)cfg.hudEdges;
     case 30: return cfg.frameRate != g_ownRate ? 1.0f : 0.0f;
     case 31: return RendererRestartPending() ? 1.0f : cfg.vulkan && RendererInUse() != 1 ? 2.0f : 0.0f;   // Vulkan: restart, or not available
     case 50: return SplitRunning() ? 1.0f : 0.0f;
-    case 51: return ReticleSpotNow();              // the HUD, every update: where the reticle goes now
+    case 51: return ReticleSpotNow();
+    case 52: { extern float WideHudExtra(); return WideHudExtra(); }        // the HUD movies (menu/build_wide.py): room at each side
+    case 53: { extern float WideGameLayout(); return WideGameLayout(); }    // 1 when the game uses its wide layout, 0 its 4:3 one              // the HUD, every update: where the reticle goes now
     } return 0;
 }
 static float Clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -68,7 +71,7 @@ static void SetValue(int id, float v) {
     case 19: cfg.padSens = Clamp(v, 3, 12); break;
     case 23: cfg.grassBright = (int)Clamp(v + 0.5f, 20, 100); break;   case 24: cfg.taa = b; break;
     case 25: cfg.taaSharp = (int)Clamp(v + 0.5f, 0, 100); break;
-    case 26: cfg.vulkan = b; break;
+    case 26: cfg.vulkan = b; break;      case 27: cfg.hudEdges = b; break;
     case 40: ApplyPreset(i); SaveSettings(); break;
     case 41: SaveSettings(); break;
     case 50: SplitMenuPressed(); break;
@@ -155,7 +158,8 @@ static bool IsOptions(const char* p) { return EndsWith(p, "options\\opt\\options
 // A game movie with one sprite of our own added right after one of its classes (menu/build_pause.py): PauseMenu.gfx gets
 // "Split screen" in the title screen's main menu and "End split screen" in Help & Options (player 1's copy only), and
 // HUD.gfx moves the trench's reticle with the FOV. The copy goes to the temp folder; the game's file is never written.
-static bool BuildWithScript(const char* rel, uint32_t want, int after, const uint8_t* script, size_t scriptLen, const char* outName, char* outPath, const char* what) {
+static bool BuildWithScript(const char* rel, uint32_t want, int after, const uint8_t* script, size_t scriptLen, const char* outName, char* outPath, const char* what,
+                            const uint8_t* frame = nullptr, size_t frameLen = 0) {     // frame: a script tag for the movie's first frame
     char path[MAX_PATH * 2]; GetModuleFileNameA(nullptr, path, MAX_PATH); if (char* c = strrchr(path, '\\')) strcpy(c + 1, rel);
     FILE* f = fopen(path, "rb"); if (!f) return false;
     fseek(f, 0, SEEK_END); size_t n = ftell(f); fseek(f, 0, SEEK_SET); uint8_t* in = (uint8_t*)malloc(n + 1); n = fread(in, 1, n, f); fclose(f);
@@ -164,28 +168,41 @@ static bool BuildWithScript(const char* rel, uint32_t want, int after, const uin
     if (!memcmp(in, "CFX", 3)) ok = (body = Inflate(in + 8, n - 8, b, cap)) > 64; else if (!memcmp(in, "GFX", 3) && n - 8 <= cap) { memcpy(b, in + 8, body = n - 8); ok = true; }
     uint8_t ver = in[3]; free(in); uint32_t sum = ok ? Fnv(b, body) : 0;
     if (!ok || sum != want) { Log("%s: a version of %s I do not know (%08x)", what, rel, (unsigned)sum); free(b); return false; }
-    Out o = { (uint8_t*)malloc(body + scriptLen + 64), 0 }; size_t hdr = (5 + 4 * (b[0] >> 3) + 7) / 8 + 4; int done = 0;
-    o.put("GFX", 3); o.put(&ver, 1); o.u32(0); o.put(b, hdr); Tag t;
+    Out o = { (uint8_t*)malloc(body + scriptLen + frameLen + 64), 0 }; size_t hdr = (5 + 4 * (b[0] >> 3) + 7) / 8 + 4; int done = 0, want2 = (script ? 1 : 0) + (frame ? 1 : 0);
+    o.put("GFX", 3); o.put(&ver, 1); o.u32(0); o.put(b, hdr); Tag t; bool shown = false;
     for (size_t p = hdr; p < body && Next(b, body, p, t); p = t.data + t.len) {
+        if (t.code == 1 && frame && !shown) { o.put(frame, frameLen); done++; }      // after the frame's own scripts
+        if (t.code == 1) shown = true;
         o.put(b + t.at, t.data + t.len - t.at);
-        if (t.code == 59 && t.len >= 2 && U16(b + t.data) == after) { o.put(script, scriptLen); done++; }
+        if (script && t.code == 59 && t.len >= 2 && U16(b + t.data) == after) { o.put(script, scriptLen); done++; }
     }
     *(uint32_t*)(o.b + 4) = (uint32_t)o.n; ok = false;
-    if (done == 1) { char tmp[MAX_PATH]; GetTempPathA(sizeof tmp, tmp); snprintf(outPath, MAX_PATH, "%s%s", tmp, outName); if (FILE* w = fopen(outPath, "wb")) { ok = fwrite(o.b, 1, o.n, w) == o.n; ok = fclose(w) == 0 && ok; } }
+    if (done == want2) { char tmp[MAX_PATH]; GetTempPathA(sizeof tmp, tmp); snprintf(outPath, MAX_PATH, "%s%s", tmp, outName); if (FILE* w = fopen(outPath, "wb")) { ok = fwrite(o.b, 1, o.n, w) == o.n; ok = fclose(w) == 0 && ok; } }
     free(o.b); free(b); Log(ok ? "%s: added" : "%s: could not be added", what); return ok;
 }
-static char s_pause[MAX_PATH], s_hud[MAX_PATH];
+#include "wide_data.h"
+static char s_pause[MAX_PATH], s_hud[MAX_PATH], s_wide[sizeof kWideMovies / sizeof *kWideMovies][MAX_PATH];
+static const WideMovie* WideFor(const char* name) { for (const auto& w : kWideMovies) if (!strcmp(w.name, name)) return &w; return nullptr; }
 static bool BuildPause() {
     return BuildWithScript("Data\\UI\\PauseMenu\\Opt\\PauseMenu.gfx", PAUSE_SUM, PAUSE_AFTER, kPauseScript, sizeof kPauseScript, "IronBrigadeReborn_PauseMenu.gfx", s_pause, "Split Screen in the main menu");
 }
 static bool BuildHud() {             // every copy of the game (split screen) writes its own
     char name[64]; snprintf(name, sizeof name, "IronBrigadeReborn_HUD%d.gfx", g_player > 1 ? g_player : 1);
-    return BuildWithScript("Data\\UI\\HUD\\Opt\\HUD.gfx", HUD_SUM, HUD_AFTER, kHudScript, sizeof kHudScript, name, s_hud, "Reticle that follows the FOV while playing");
+    const WideMovie* w = WideFor("HUD");
+    return BuildWithScript("Data\\UI\\HUD\\Opt\\HUD.gfx", HUD_SUM, HUD_AFTER, kHudScript, sizeof kHudScript, name, s_hud, "Reticle that follows the FOV, HUD at the edges of wide screens", w->script, w->len);
+}
+// The other HUD movies with side elements (menu/build_wide.py): only the frame script that moves them on wide screens.
+static bool BuildWide(int i) {
+    const WideMovie& w = kWideMovies[i]; char rel[96], name[96], what[96];
+    snprintf(rel, sizeof rel, "Data\\UI\\%s\\Opt\\%s.gfx", w.name, w.name); snprintf(name, sizeof name, "IronBrigadeReborn_%s%d.gfx", w.name, g_player > 1 ? g_player : 1);
+    snprintf(what, sizeof what, "%s at the edges of wide screens", w.name);
+    return BuildWithScript(rel, w.sum, -1, nullptr, 0, name, s_wide[i], what, w.script, w.len);
 }
 // The game's menu loader asks one object to open files, and that object looks inside the data packs. For this one screen
 // it gets the engine's own "file on disk" object instead, pointing at the prepared copy.
 typedef void* (__fastcall *Open_t)(void*, int, const char*); static Open_t o_Open;
-static void* (__cdecl *g_alloc)(size_t); static void* (__fastcall *g_diskFile)(void*, int, const char*, int, int);
+static void* (__stdcall *g_alloc)(size_t);   // (the game's allocator takes its argument off the stack itself)
+static void* (__fastcall *g_diskFile)(void*, int, const char*, int, int);
 static void* __fastcall Hook_Open(void* self, int, const char* p) {
     if (IsOptions(p)) {
 #ifdef BENCH
@@ -197,6 +214,14 @@ static void* __fastcall Hook_Open(void* self, int, const char* p) {
     if (EndsWith(p, "hud\\opt\\hud.gfx")) {
         static int tried = 0; if (!tried) tried = BuildHud() ? 1 : -1;
         if (tried == 1) if (void* m = g_alloc(0x18)) { ((uint32_t*)m)[1] = 0x56471e89; ((uint32_t*)m)[2] = 0x9fe1234a; return g_diskFile(m, 0, s_hud, 1, 0x1ff); }
+    }
+    for (int i = 0; i < (int)(sizeof kWideMovies / sizeof *kWideMovies); i++) {
+        const WideMovie& w = kWideMovies[i]; if (!strcmp(w.name, "HUD")) continue;
+        char want[96]; snprintf(want, sizeof want, "%s\\opt\\%s.gfx", w.name, w.name); for (char* c = want; *c; c++) *c = (char)tolower(*c);
+        if (!EndsWith(p, want)) continue;
+        static int tried[16]; if (!tried[i]) tried[i] = BuildWide(i) ? 1 : -1;
+        if (tried[i] == 1) if (void* m = g_alloc(0x18)) { ((uint32_t*)m)[1] = 0x56471e89; ((uint32_t*)m)[2] = 0x9fe1234a; return g_diskFile(m, 0, s_wide[i], 1, 0x1ff); }
+        break;
     }
     if (!SplitGuest() && EndsWith(p, "pausemenu\\opt\\pausemenu.gfx")) {
         static int tried = 0; if (!tried) tried = BuildPause() ? 1 : -1;

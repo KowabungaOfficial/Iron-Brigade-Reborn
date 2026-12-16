@@ -471,6 +471,7 @@ static void DiagPump() {
             else if (!strcmp(k, "vignette")) cfg.vignette = i; else if (!strcmp(k, "aniso")) cfg.anisotropy = i; else if (!strcmp(k, "fps")) cfg.showFps = i;
             else if (!strcmp(k, "icons")) cfg.buttonIcons = i; else if (!strcmp(k, "grassbright")) cfg.grassBright = i; else if (!strcmp(k, "preset")) ApplyPreset(i);
             else if (!strcmp(k, "borderless")) DisplaySetBorderless(i != 0);
+            else if (!strcmp(k, "uw")) { extern void DisplayDiagUltrawide(int, int); int w = 0, h = 0; sscanf(line, "%*s %*s %d %d", &w, &h); DisplayDiagUltrawide(w, h); Log("cmd ultrawide %dx%d", w, h); }
             else if (!strcmp(k, "fov")) { if (uint8_t* p = Profile()) { extern void FovChosen(float); float a = 16.f / 9; *(float*)(p + 0x160) = (float)(2.0 * atan(tan(v * M_PI / 360.0) / a) * 180.0 / M_PI); FovChosen(*(float*)(p + 0x160)); InterlockedExchange(&g_requestSaveOptions, 1); } }
             else if (!strcmp(k, "fxaa") || !strcmp(k, "ssao") || !strcmp(k, "shadows") || !strcmp(k, "gamebloom")) {   // the game's own options
                 int off = k[0] == 'f' ? 0x15b : k[1] == 's' ? 0x15a : k[0] == 's' ? 0x159 : 0x15c; if (uint8_t* p = Profile()) { p[off] = (uint8_t)i; InterlockedExchange(&g_requestSaveOptions, 1); } }
@@ -792,7 +793,7 @@ extern "C" void __cdecl MainThreadPump() {
 #ifdef DIAG
     if (g_diagSlowMs > 0 && g_diagSlowMs < 1000) Sleep(g_diagSlowMs);
 #endif
-    SimRateSync(); KeepClocksInStep(); OverlayKeepHooks(); PadPump(); DisplayPump(); SplitPump();
+    SimRateSync(); KeepClocksInStep(); OverlayKeepHooks(); PadPump(); DisplayPump(); SplitPump(); WideUpdate();
 #ifdef BENCH
     BenchPump();
 #endif

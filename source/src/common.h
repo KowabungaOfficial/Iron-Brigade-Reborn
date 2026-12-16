@@ -36,6 +36,7 @@ struct Settings {
     int   netMode = 0;          // online play: 0 Internet (the host's game is the server), 1 P2P, 2 your network (LAN), 3 Steam
     int   netPort = 28650;      // the host's game port (TCP)
     uint32_t netKey = 0;        // who this player is online when Steam is not signed in
+    int   hudEdges = 1;         // on a screen wider than 16:9: the HUD's side elements at the screen's edges (0: in the middle 16:9)
     int   vulkan = 1;           // draw through DXVK (Direct3D 9 on Vulkan) from the dxvk folder (default); off: Windows' Direct3D 9. Next start.
 };
 extern Settings cfg;
@@ -102,6 +103,8 @@ extern bool g_menuReady, g_nativeMenu;
 
 // display.cpp
 void InstallDisplay(HMODULE exe);
+void InstallWide();              // screens wider than 16:9 (wide.cpp)
+void WideUpdate();
 void DisplayPump();
 void DisplayBeforeReset(void* presentParams, HWND deviceWindow);
 void DisplayBeforeCreate(void* presentParams, HWND deviceWindow);
