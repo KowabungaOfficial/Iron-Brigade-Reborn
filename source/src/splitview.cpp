@@ -308,9 +308,13 @@ void AudioSessionsLog() {                // test builds: every program playing o
     if (SUCCEEDED(ci)) CoUninitialize();
 }
 #endif
+void SoundEngineReport(int step);         // sound.cpp
+void SoundChannels(bool restore, bool always);
 void SoundCheck() {                      // main thread, player 1's copy
     if (SplitGuest()) return;
-    static DWORD start = GetTickCount(); static bool mixer, game;
+    static DWORD start = GetTickCount(); static bool mixer, game; static int engine, ship; static DWORD shipAt;
+    if (engine < 2 && GetTickCount() - start > 7000u + 1000u * engine) { SoundEngineReport(engine); engine++; }
+    if (ship == 1 || (ship == 2 && (LONG)(GetTickCount() - shipAt) >= 0)) { SoundEngineReport(ship - 1); ship++; shipAt = GetTickCount() + 1000; }   // again on the ship
     if (!mixer && GetTickCount() - start > 8000) {
         mixer = true; float lv = 1; BOOL mu = FALSE;
         if (MixerVolume(&lv, &mu, true)) {
@@ -318,11 +322,13 @@ void SoundCheck() {                      // main thread, player 1's copy
             else Log("Sound: Windows Volume Mixer has this game at %d%%", (int)(lv * 100 + 0.5f));
             Log("Sound: playing on %ls", s_devName);
         } else Log("Sound: no sound device to check");
+        SoundChannels(true, true);
     }
     if (!game && GameWorld() == 1) {
         game = true; char r[64] = "";
         if (GameLua("return string.format('effects %d, music %d, voices %d', profile.GetFXVolume() * 100, profile.GetMusicVolume() * 100, profile.GetVoiceVolume() * 100)", r, sizeof r))
             Log("Sound: the game's volumes are %s (of 100)", r);
+        ship = 1;
     }
 }
 

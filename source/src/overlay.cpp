@@ -322,6 +322,10 @@ static void DrawPanel() {
           if (!n) ImGui::TextDisabled(PadsBySdl() ? "No controller connected." : "Only the game's own Xbox controller support is on.");
           for (int i = 0; i < n; i++) ImGui::Text("%s  (%s%s)", p[i].name, kinds[p[i].kind & 3], p[i].mapped ? "" : ", buttons guessed");
           if (n > 1) ImGui::TextDisabled("Any of them controls the game."); }
+        ImGui::SeparatorText("Sound");
+        { extern const char* SoundStatus(); ImGui::TextWrapped("%s", SoundStatus()); }
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("The game follows the Windows default sound device, and picks its sound back up when the device is reset or comes back (a monitor or TV, a headset)."); ImGui::PopStyleColor();
         ImGui::PopItemWidth();
         ImGui::Separator(); ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)); ImGui::TextWrapped("Resolution, refresh rate and fullscreen: Help & Options > Settings & Controls > Display Settings."); ImGui::PopStyleColor();
     }

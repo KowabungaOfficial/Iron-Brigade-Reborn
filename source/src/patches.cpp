@@ -484,6 +484,7 @@ static void DiagPump() {
         else if (!strcmp(op, "bench")) { extern void BenchStart(float, const char*); float sec = 20; char lab[48] = "run"; sscanf(line, "%*s %f %47s", &sec, lab); BenchStart(sec, lab); }
         else if (!strcmp(op, "vsync")) { int on = 1; sscanf(line, "%*s %d", &on); if (uint8_t* p = Profile()) { p[0x144] = (uint8_t)on; InterlockedExchange(&g_requestSaveOptions, 1); Log("cmd vsync %d", on); } }
         else if (!strcmp(op, "audio")) { extern void AudioSessionsLog(); AudioSessionsLog(); }
+        else if (!strcmp(op, "sound")) { extern void SoundTest(const char*); SoundTest(line + 6); }
         else if (!strcmp(op, "grassdim")) { float k = 1; sscanf(line, "%*s %f", &k); cfg.grassBright = (int)(k * 100 + .5f); Log("cmd grass brightness %d%%", cfg.grassBright); }
         else if (!strcmp(op, "exit")) { Log("cmd exit"); TerminateProcess(GetCurrentProcess(), 0); }
         else if (!strcmp(op, "ren") || !strcmp(op, "del") || !strcmp(op, "rmdir")) {   // inside the game folder only (a loaded dll can be renamed, then deleted later)

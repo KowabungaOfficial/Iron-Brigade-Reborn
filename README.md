@@ -85,6 +85,10 @@ Features
   game's own Steam co-op. Join from a world list, with an invite code, or by address. See [Online co-op](#online-co-op).
 - **Vulkan (DXVK):** on by default. The game draws through [DXVK](https://github.com/doitsujin/dxvk), which runs
   Direct3D 9 on Vulkan; turning it off goes back to Windows' own Direct3D 9. See [Vulkan (DXVK)](#vulkan-dxvk).
+- **Sound that keeps working:** turns the game's sound back up when Windows has its left and right channels at nothing
+  (the Volume Mixer still shows 100% then), follows the Windows default sound device, and picks the sound back up
+  when the device is reset or comes back (a monitor's or TV's HDMI/DisplayPort sound, a headset), instead of staying
+  silent for the rest of the run. F10 shows where the sound is playing.
 - **Backup panel:** F10 opens the same options over the game.
 
 
@@ -319,6 +323,15 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.5.5**
+- Fixed: no sound at all, while the Windows Volume Mixer showed the game at 100%. Besides the slider the Volume Mixer shows, Windows keeps a volume for each of a program's channels (left, right) and remembers it from run to run; it had the game's channels at 0%, so the game's sound reached Windows and was mixed in at nothing. The mod now checks the game's channels the moment the game starts its sound (and whenever the sound output is reopened) and turns them back to 100% if they are all at nothing. On the PC this was found on, a recording of what Windows sent to the speakers was silent while the game played; with the channels back up the sound came through, and with them set back to 0% on purpose, the release build turned them up again before the title screen. What set them to 0% in the first place is not known.
+- Fixed: the game could also go silent for the rest of the run in another way. It starts its sound engine (FMOD) once, on the sound device Windows has as its default at that moment, and never looks at it again. If that device was reset or went away and came back after the game started (a monitor's or TV's HDMI/DisplayPort sound does this when the screen changes mode, wakes or is switched; so do a change in the Windows sound settings and some remote desktop programs), the game kept sending its sound to a device that no longer took it. The game's sound now picks itself back up within about a second: the mod notices (Windows' own word on its devices, and a check every 2 seconds that the game's sound still reaches Windows) and reopens the sound output on the device Windows has now. Every sound keeps playing.
+- The game now follows the Windows default sound device: switch the default (say from speakers to a headset) and the game's sound moves with it, as other programs do.
+- If there is no sound device at all at the moment the game starts its sound (a monitor's sound gone for a second while the screen changes mode), the game waits up to 5 seconds for one to come back. Before, it turned its sound off for the whole run.
+- If the game's sound engine fails to start, it is started again in stereo, then with each Windows sound output in turn (WASAPI, DirectSound, Windows Multimedia), instead of no sound for the whole run.
+- F10 > Sound shows the device the game's sound is playing on, and IronBrigadeReborn.log says what the sound engine got.
+- Tested on a PC whose only sound device is a monitor's DisplayPort sound, measuring the game's own sound level in Windows: the device's format changed on the title screen and in the middle of a co-op mission, the device gone for 2 seconds and back, and the device gone for 2 seconds just as the game started its sound. Without the fix, the format change silenced the game for the rest of the run; with it, the sound was back within about a second each time.
 
 **3.5.4**
 - Ultrawide screens (anything wider than 16:9, such as 2560x1080, 3440x1440 or 5120x1440). The game fitted its menus and HUD to the screen's width, so on a wider screen it cut off their top and bottom: the title, the main menu's heading and parts of the HUD were off-screen. They are now shown whole, at the screen's height.
