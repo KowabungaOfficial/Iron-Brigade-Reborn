@@ -1,4 +1,4 @@
-IRON BRIGADE REBORN 3.5.4
+IRON BRIGADE REBORN 3.5.5
 =========================
 
 INSTALL
@@ -261,7 +261,24 @@ game's own co-op: the host picks the mission, everyone readies up.
   code through P2P, from the world list and the network list, and a
   mission played together); not yet between two PCs over the internet.
 
+SOUND
+- If Windows has the game's left and right channels at nothing (the
+  Volume Mixer still shows 100% then, and the game is silent), the mod
+  turns them back up when the game starts.
+- The game's sound follows the Windows default sound device, and picks
+  itself back up within about a second when the device is reset or comes
+  back (a monitor's or TV's HDMI/DisplayPort sound when the screen
+  changes mode or wakes, a headset plugged in, a change in the Windows
+  sound settings). Before 3.5.5 the game stayed silent for the rest of
+  the run when that happened.
+- F10 > Sound shows the device the game is playing on.
+
 IF SOMETHING GOES WRONG
+- No sound: look at F10 > Sound for the device the game plays on (the
+  Windows default device), and check the game's own volumes in Help &
+  Options > Settings & Controls > Audio Settings. IronBrigadeReborn.log
+  has lines starting with "Sound:", including the game's channel volumes
+  in Windows.
 - The mouse doesn't turn the camera: click into the game once. (Before
   3.5.0 it stayed dead all session if the game started behind another
   window.)

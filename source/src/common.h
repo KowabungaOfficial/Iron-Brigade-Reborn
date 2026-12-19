@@ -103,6 +103,7 @@ extern bool g_menuReady, g_nativeMenu;
 
 // display.cpp
 void InstallDisplay(HMODULE exe);
+void InstallSound(HMODULE exe);   // the game's sound engine (sound.cpp)
 void InstallWide();              // screens wider than 16:9 (wide.cpp)
 void WideUpdate();
 void DisplayPump();
