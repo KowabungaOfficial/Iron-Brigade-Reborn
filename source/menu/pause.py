@@ -2,7 +2,8 @@
 # the title screen already), and while split screen is on the game's Help & Options list (in its menu on the ship and
 # in its pause menu) gets "End split screen" before Back. Written in Python syntax and compiled to ActionScript 1
 # bytecode by build_pause.py. The items call the mod through the game's own profile.SetFOV command (id 50), and
-# profile.GetFOV(50) says whether split screen is on.
+# profile.GetFOV(50) says whether split screen is on. The main menu also tells the mod when it opens and when something is
+# chosen in it (54, 55), for the question about an update (update.cpp).
 P = _global.DFScreens.Options.prototype
 P.gp_SetupInitialValues = P.SetupInitialValues
 P.gp_OnSelect = P.OnSelect
@@ -29,6 +30,7 @@ M.gp_OnSelect = M.OnSelect
 def SetupOptions():
     this.gp_SetupOptions()
     if this.m_bIntro:
+        _global.RunGameCommand("profile.GetFOV(54)")      # the main menu is open: the mod may ask about an update now
         # the game lists Exit to Title Screen on the title screen's own menu too (second to last, before Exit Game)
         n = this.m_aOptionActions.length - 2
         if this.m_aOptionActions[n] == _global.DFScreens.PauseMenu.kEXIT:
@@ -41,6 +43,8 @@ def SetupOptions():
             this.m_iOptionIndex = this.m_iOptionIndex + 1
 M.SetupOptions = SetupOptions
 def OnSelectMain():
+    if this.m_bIntro:
+        _global.RunGameCommand("profile.GetFOV(55)")
     if this.m_aOptionActions[this.m_iSelectedIndex] == 900:
         _global.Common.Sounds.PlaySound(_global.Common.Sounds.SOUND_SELECT)
         _global.RunGameCommand("profile.SetFOV(1,50)")

@@ -53,7 +53,7 @@ void BenchStats(int n) { b_sumD = b_sumP = 0; b_statN = n; InterlockedExchange(&
 #endif
 float g_fps = 0, g_tps = 0;
 bool OverlayOpen() { return s_openFlag != 0; }
-bool InputBlocked() { return s_openFlag != 0 || SplitJoinOpen(); }
+bool InputBlocked() { return s_openFlag != 0 || SplitJoinOpen() || UpdateOpen(); }
 
 bool WritePtr(void** slot, void* value) {
     if (*slot == value) return false;
@@ -72,6 +72,10 @@ static void SetOpen(bool o) {
 }
 static LRESULT CALLBACK Hook_WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     bool keyMsg = m == WM_KEYDOWN || m == WM_SYSKEYDOWN || m == WM_KEYUP || m == WM_SYSKEYUP;
+    if (!s_hwnd || h != s_hwnd) return CallWindowProcA(o_WndProc, h, m, w, l);      // before the display is ready the mod has nothing to do here
+#ifdef DIAG
+    if (m == WM_DESTROY) { extern void DiagQuitWatch(); DiagQuitWatch(); }
+#endif
     if (m == WM_DESTROY) s_dev = nullptr;          // the game is closing: stop looking at its device
     if (m == WM_SIZE && LOWORD(l) && HIWORD(l)) { extern void WindowSizeSeen(int, int); WindowSizeSeen(LOWORD(l), HIWORD(l)); }
 #ifdef BENCH
@@ -82,6 +86,7 @@ static LRESULT CALLBACK Hook_WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if ((m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && !(l & 0x40000000)) { EnterCriticalSection(&s_cs); SetOpen(!s_open); LeaveCriticalSection(&s_cs); }
         return 0;
     }
+    if (!s_open && UpdateMessage(h, m, w, l)) return 0;                           // the question about an update
     if (!s_open && !SplitGuest() && SplitInputMessage(h, m, w, l)) return 0;     // split screen: the join screen, or another player's keys
     if (m == WM_KILLFOCUS || m == WM_ACTIVATEAPP) return CallWindowProcA(o_WndProc, h, m, w, l);
     if (OverlayOpen()) {
@@ -94,6 +99,22 @@ static LRESULT CALLBACK Hook_WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
     }
     return CallWindowProcA(o_WndProc, h, m, w, l);
+}
+// The mod's window procedure goes straight above the game's own, when the game registers its window class. Up to 3.5.5
+// it was put on top of whatever was there once the Direct3D device existed. In fullscreen that is DXVK's: it puts its own
+// procedure on the window, and takes it off again when the game leaves fullscreen. It cannot take it off from under
+// another one, so it stayed, no longer knew the game's procedure behind it and passed everything to Windows' default
+// one. The game then got no more window messages: Enter, Esc and mouse clicks did nothing in its menus (those come
+// from messages; walking and buttons come from DirectInput), and when its window closed the game never heard of it and
+// ran on, with its sound, without a window. Anything put on the window now goes on top of the mod's and comes off cleanly.
+typedef ATOM (WINAPI* RegisterClassA_t)(const WNDCLASSA*); static RegisterClassA_t o_RegisterClassA;
+static ATOM WINAPI Hook_RegisterClassA(const WNDCLASSA* c) {
+    if (!c || o_WndProc || !c->lpfnWndProc) return o_RegisterClassA(c);
+    WNDCLASSA mine = *c; o_WndProc = c->lpfnWndProc; mine.lpfnWndProc = Hook_WndProc; return o_RegisterClassA(&mine);
+}
+void InstallWindow(HMODULE exe) {
+    InitializeCriticalSection(&s_cs);
+    if (!HookImport(exe, "user32.dll", "RegisterClassA", (void*)Hook_RegisterClassA, (void**)&o_RegisterClassA)) Log("Window messages: hooked once the display is ready");
 }
 static ImGuiKey MapKey(WPARAM w) {
     switch (w) { case VK_TAB: return ImGuiKey_Tab; case VK_LEFT: return ImGuiKey_LeftArrow; case VK_RIGHT: return ImGuiKey_RightArrow;
@@ -326,6 +347,9 @@ static void DrawPanel() {
         { extern const char* SoundStatus(); ImGui::TextWrapped("%s", SoundStatus()); }
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         ImGui::TextWrapped("The game follows the Windows default sound device, and picks its sound back up when the device is reset or comes back (a monitor or TV, a headset)."); ImGui::PopStyleColor();
+        ImGui::SeparatorText("Updates");
+        { int was = cfg.updateCheck; Check("Check for updates", &cfg.updateCheck, "A few seconds after the game starts, asks GitHub whether there is a newer version of the mod, and offers it on the main menu. Nothing is downloaded or installed unless you choose Yes there.");
+          if (cfg.updateCheck && !was) UpdateCheckNow(); ImGui::TextWrapped("%s", UpdateStatus()); }
         ImGui::PopItemWidth();
         ImGui::Separator(); ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)); ImGui::TextWrapped("Resolution, refresh rate and fullscreen: Help & Options > Settings & Controls > Display Settings."); ImGui::PopStyleColor();
     }
@@ -405,6 +429,25 @@ static void PaceFrames() {
 static void TracePresent();
 #endif
 static void SyncShaders(IDirect3DDevice9* d);
+#ifdef DIAG
+// "grab N x y": N presented frames in a row, 1280x720 pixels of each from x,y, into IronBrigadeGrab.raw (X8R8G8B8), with
+// each frame's blend and update number in the log: to measure how things move from frame to frame.
+volatile LONG g_grabN; int g_grabX, g_grabY; extern float g_smoothAlpha; extern bool g_smoothOn; extern uint32_t g_smoothTick;
+static void GrabFrame(IDirect3DDevice9* d) {
+    static IDirect3DSurface9* rt[24]; static int have, want; static float al[24]; static uint32_t tk[24]; static LONGLONG at[24]; static D3DFORMAT fmt;
+    if (!want) { want = (int)InterlockedExchange(&g_grabN, 0); if (!want) return; if (want > 24) want = 24; have = 0; }
+    IDirect3DSurface9* bb = nullptr; if (FAILED(d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) { want = 0; return; }
+    D3DSURFACE_DESC sd; bb->GetDesc(&sd); fmt = sd.Format; RECT r = { g_grabX, g_grabY, g_grabX + 1280, g_grabY + 720 };
+    if (!rt[have]) d->CreateRenderTarget(1280, 720, fmt, D3DMULTISAMPLE_NONE, 0, FALSE, &rt[have], nullptr);
+    if (rt[have]) d->StretchRect(bb, &r, rt[have], nullptr, D3DTEXF_NONE); bb->Release();
+    LARGE_INTEGER q, f; QueryPerformanceCounter(&q); QueryPerformanceFrequency(&f); al[have] = g_smoothOn ? g_smoothAlpha : -1; tk[have] = g_smoothTick; at[have] = q.QuadPart * 1000000 / f.QuadPart;
+    if (++have < want) return;
+    char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\IronBrigadeGrab.raw", ModDir()); FILE* o = fopen(p, "wb"); IDirect3DSurface9* sys = nullptr; d->CreateOffscreenPlainSurface(1280, 720, fmt, D3DPOOL_SYSTEMMEM, &sys, nullptr);
+    for (int i = 0; i < want; i++) { D3DLOCKED_RECT l; if (o && sys && rt[i] && SUCCEEDED(d->GetRenderTargetData(rt[i], sys)) && SUCCEEDED(sys->LockRect(&l, nullptr, D3DLOCK_READONLY))) { for (int y = 0; y < 720; y++) fwrite((char*)l.pBits + y * l.Pitch, 1, 5120, o); sys->UnlockRect(); }
+        Log("grab: frame %d blend %.3f update %u at %lld us", i, al[i], tk[i], at[i] - at[0]); if (rt[i]) { rt[i]->Release(); rt[i] = nullptr; } }
+    if (sys) sys->Release(); if (o) fclose(o); Log("grab: %d frames in IronBrigadeGrab.raw", want); want = 0;
+}
+#endif
 static HRESULT WINAPI Hook_Present(IDirect3DDevice9* d, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
     Reentry re(17); if (re.again) return ((Present_t)s_real[17])(d, a, b, w, r);
 #ifdef DIAG
@@ -424,15 +467,15 @@ static HRESULT WINAPI Hook_Present(IDirect3DDevice9* d, const RECT* a, const REC
         EnterCriticalSection(&s_cs);
         if (!s_ui) InitUi(d);
         RefreshAf(d);
-        bool join = SplitJoinOpen();
-        if (s_open || cfg.showFps || (g_optionsMenuOpen && !g_nativeMenu) || join) {
+        bool join = SplitJoinOpen(), upd = UpdateOpen();
+        if (s_open || cfg.showFps || (g_optionsMenuOpen && !g_nativeMenu) || join || upd) {
             IDirect3DSurface9 *rt = nullptr, *z = nullptr; D3DVIEWPORT9 vp; DWORD srgb = 0; d->GetRenderTarget(0, &rt); d->GetDepthStencilSurface(&z); d->GetViewport(&vp); d->GetRenderState(D3DRS_SRGBWRITEENABLE, &srgb);
             d->SetRenderTarget(0, bb); d->SetDepthStencilSurface(nullptr); d->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
-            ImGuiIO& io = ImGui::GetIO(); io.DisplaySize = ImVec2((float)s_w, (float)s_h); io.MouseDrawCursor = s_open;
+            ImGuiIO& io = ImGui::GetIO(); io.DisplaySize = ImVec2((float)s_w, (float)s_h); io.MouseDrawCursor = s_open || upd;
             static LARGE_INTEGER fq, lt; LARGE_INTEGER t; if (!fq.QuadPart) QueryPerformanceFrequency(&fq); QueryPerformanceCounter(&t);
             float dt = lt.QuadPart ? (float)(t.QuadPart - lt.QuadPart) / fq.QuadPart : 1 / 60.f; lt = t; io.DeltaTime = dt > 0 && dt < .5f ? dt : 1 / 60.f;
             float scale = s_h / 1080.f; if (scale < 1) scale = 1; ImGui::GetStyle().FontScaleMain = scale;
-            DrainInput(); ImGui_ImplDX9_NewFrame(); ImGui::NewFrame(); if (join) SplitJoinDraw((float)s_w, (float)s_h); if (s_open) DrawPanel(); DrawHud(); ImGui::Render();
+            DrainInput(); ImGui_ImplDX9_NewFrame(); ImGui::NewFrame(); if (join) SplitJoinDraw((float)s_w, (float)s_h); if (upd) UpdateDraw((float)s_w, (float)s_h); if (s_open) DrawPanel(); DrawHud(); ImGui::Render();
             if (SUCCEEDED(d->BeginScene())) { ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData()); d->EndScene(); }
             SyncShaders(d); ResyncSamplers(d);    // the panel puts the game's state back with a state block, which DXVK does without the hooks
             d->SetRenderState(D3DRS_SRGBWRITEENABLE, srgb); if (rt) { d->SetRenderTarget(0, rt); rt->Release(); } d->SetDepthStencilSurface(z); if (z) z->Release(); d->SetViewport(&vp);
@@ -440,6 +483,9 @@ static HRESULT WINAPI Hook_Present(IDirect3DDevice9* d, const RECT* a, const REC
         LeaveCriticalSection(&s_cs); bb->Release();
     }
     TaaPresent(s_w, s_h); SmoothPresent();
+#ifdef DIAG
+    GrabFrame(d);
+#endif
     PaceFrames();
     return o_Present(d, a, b, w, r);
 }
@@ -451,7 +497,9 @@ static HRESULT WINAPI Hook_Reset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* p) 
     DisplayBeforeReset(p, s_hwnd);
     EnterCriticalSection(&s_cs); if (s_ui) ImGui_ImplDX9_InvalidateDeviceObjects(); TaaDeviceLost(); HRESULT h = o_Reset(d, p); ResetSamplers(); LeaveCriticalSection(&s_cs);
     HookDevice(d);
-    if (SUCCEEDED(h)) LogMode("Display mode", p); else Log("Display mode change failed: %08lx", (unsigned long)h);
+    if (SUCCEEDED(h)) { LogMode("Display mode", p); extern void WindowSizeSeen(int, int); RECT c;    // DXVK keeps the size messages of its own fullscreen changes to itself
+        if (s_hwnd && GetClientRect(s_hwnd, &c) && c.right > 0 && c.bottom > 0) WindowSizeSeen(c.right, c.bottom); }
+    else Log("Display mode change failed: %08lx", (unsigned long)h);
     return h;
 }
 // Shaders that read the sun's shadow map have its size written into them: give them the size this run uses.
@@ -671,7 +719,7 @@ static HRESULT WINAPI Hook_CreateVS(IDirect3DDevice9* d, const DWORD* f, void** 
     Reentry re(91); if (re.again) return ((CreateShader_t)s_real[91])(d, f, out);
     void* tmp; const void* c = ShadowResShader(f, tmp); HRESULT h = o_CreateVS(d, (const DWORD*)c, out); free(tmp);
     if (SUCCEEDED(h) && out && *out && s_grassN < 256 && Names(f, "g_vInstanceParams") && Names(f, "g_vTerrainInfluence")) s_grassVS[s_grassN++] = *out;
-    if (SUCCEEDED(h) && out && *out) { TaaShaderCreated(f, *out, true); SmoothShaderCreated((const DWORD*)c, *out); }
+    if (SUCCEEDED(h) && out && *out) { TaaShaderCreated(f, *out, true); SmoothShaderCreated((const DWORD*)c, *out, true); }
 #ifdef DIAG
     if (SUCCEEDED(h) && out && *out) { LogNames(f, "VS", *out); KeepNames(f, *out, true); }
 #endif
@@ -680,7 +728,7 @@ static HRESULT WINAPI Hook_CreatePS(IDirect3DDevice9* d, const DWORD* f, void** 
     Reentry re(106); if (re.again) return ((CreateShader_t)s_real[106])(d, f, out);
     void* tmp; const void* c = ShadowResShader(f, tmp); HRESULT h = o_CreatePS(d, (const DWORD*)c, out); free(tmp);
     if (SUCCEEDED(h) && out && *out && s_partN < 2048 && NamesParticle(f)) s_partPS[s_partN++] = *out;
-    if (SUCCEEDED(h) && out && *out) TaaShaderCreated(f, *out, false);
+    if (SUCCEEDED(h) && out && *out) { TaaShaderCreated(f, *out, false); SmoothShaderCreated((const DWORD*)c, *out, false); }
 #ifdef DIAG
     if (SUCCEEDED(h) && out && *out) { LogNames(f, "PS", *out); KeepNames(f, *out, false); }
 #endif
@@ -733,7 +781,8 @@ static HRESULT WINAPI Hook_CreateDevice(IDirect3D9* o, UINT ad, D3DDEVTYPE ty, H
     o81 = (D81)v[81]; WritePtr(&v[81], (void*)H81); o82 = (D82)v[82]; WritePtr(&v[82], (void*)H82); o83 = (D83)v[83]; WritePtr(&v[83], (void*)H83);
 #endif
     HWND win = p->hDeviceWindow ? p->hDeviceWindow : w;
-    if (win && win != s_hwnd) { s_hwnd = win; o_WndProc = (WNDPROC)SetWindowLongPtrA(win, GWLP_WNDPROC, (LONG_PTR)Hook_WndProc); }
+    if (win && win != s_hwnd) { bool own = o_WndProc != nullptr; if (!own) o_WndProc = (WNDPROC)GetWindowLongPtrA(win, GWLP_WNDPROC); s_hwnd = win;
+        if (!own) SetWindowLongPtrA(win, GWLP_WNDPROC, (LONG_PTR)Hook_WndProc); }
     { extern void WindowSizeSeen(int, int); RECT c; if (win && GetClientRect(win, &c) && c.right > 0 && c.bottom > 0) WindowSizeSeen(c.right, c.bottom); }
     return h;
 }
@@ -752,7 +801,7 @@ static HRESULT WINAPI Hook_EnumModes(IDirect3D9* o, UINT a, D3DFORMAT f, UINT i,
 }
 #endif
 IUnknown* WINAPI Hook_Direct3DCreate9(UINT sdk) {
-    static bool once = false; if (!once) { once = true; InitializeCriticalSection(&s_cs);
+    static bool once = false; if (!once) { once = true;
         if (HMODULE m = LoadLibraryA("winmm.dll")) if (auto f = (UINT(WINAPI*)(UINT))GetProcAddress(m, "timeBeginPeriod")) f(1); }   // 1 ms sleeps, needed for even pacing above 60 fps
     IDirect3D9* o = RendererCreate(sdk); if (!o) { Log("Direct3DCreate9 failed"); return nullptr; }
     void** v = *(void***)o; if (v[16] != (void*)Hook_CreateDevice) { o_CreateDevice = (CreateDevice_t)v[16]; WritePtr(&v[16], (void*)Hook_CreateDevice); }

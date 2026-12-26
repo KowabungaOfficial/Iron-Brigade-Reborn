@@ -24,16 +24,18 @@ static int s_players;                                            // players in t
 static char s_note[160];                                         // a line for the join screen (why it cannot start, say)
 
 // ------------------------------------------------------------ controllers, as pad.cpp's thread sees them
-struct Seen { int id, icons; char name[80]; WORD b; bool live; };
+struct Seen { int id, icons; char name[80]; WORD b, all, was; bool live; };     // all: with the left stick as a D-pad; was: as PadsPressed last saw it
 static Seen s_seen[8]; static CRITICAL_SECTION s_cs; static volatile LONG s_csOk;
 static void Lock() { if (InterlockedCompareExchange(&s_csOk, 1, 0) == 0) { InitializeCriticalSection(&s_cs); InterlockedExchange(&s_csOk, 2); } while (s_csOk != 2) Sleep(0); EnterCriticalSection(&s_cs); }
 static void Unlock() { LeaveCriticalSection(&s_cs); }
 void SplitPadSeen(int id, int icons, const char* name, const void* xp) {
     Lock(); int k = -1; for (int i = 0; i < 8; i++) if (s_seen[i].live && s_seen[i].id == id) k = i;
     if (k < 0) for (int i = 0; i < 8; i++) if (!s_seen[i].live) { k = i; memset(&s_seen[i], 0, sizeof s_seen[i]); s_seen[i].id = id; s_seen[i].live = true; break; }
-    if (k >= 0) { s_seen[k].icons = icons; strncpy(s_seen[k].name, name ? name : "Controller", 79); s_seen[k].b = ((const SplitPadIn*)xp)->b; }
+    if (k >= 0) { s_seen[k].icons = icons; strncpy(s_seen[k].name, name ? name : "Controller", 79); const SplitPadIn* x = (const SplitPadIn*)xp; s_seen[k].b = x->b;
+        s_seen[k].all = x->b | (x->ly > 18000 ? 1 : 0) | (x->ly < -18000 ? 2 : 0) | (x->lx < -18000 ? 4 : 0) | (x->lx > 18000 ? 8 : 0); }
     Unlock();
 }
+WORD PadsPressed() { WORD d = 0; Lock(); for (auto& s : s_seen) if (s.live) { d |= s.all & ~s.was; s.was = s.all; } Unlock(); return d; }     // buttons pressed on any controller since the last call
 void SplitPadGone(int id) { Lock(); for (auto& s : s_seen) if (s.live && s.id == id) s.live = false; Unlock(); }
 int SplitPadOwner(int id) {
     if (!s_route) return -1;

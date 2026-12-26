@@ -484,6 +484,8 @@ static void DiagPump() {
         else if (!strcmp(op, "bench")) { extern void BenchStart(float, const char*); float sec = 20; char lab[48] = "run"; sscanf(line, "%*s %f %47s", &sec, lab); BenchStart(sec, lab); }
         else if (!strcmp(op, "vsync")) { int on = 1; sscanf(line, "%*s %d", &on); if (uint8_t* p = Profile()) { p[0x144] = (uint8_t)on; InterlockedExchange(&g_requestSaveOptions, 1); Log("cmd vsync %d", on); } }
         else if (!strcmp(op, "audio")) { extern void AudioSessionsLog(); AudioSessionsLog(); }
+        else if (!strcmp(op, "grab")) { extern volatile LONG g_grabN; extern int g_grabX, g_grabY; int n = 16; sscanf(line, "%*s %d %d %d", &n, &g_grabX, &g_grabY); g_grabN = n; }
+        else if (!strcmp(op, "updfail")) { extern int g_updFail; g_updFail = -1; sscanf(line, "%*s %d", &g_updFail); Log("cmd updfail %d", g_updFail); }
         else if (!strcmp(op, "sound")) { extern void SoundTest(const char*); SoundTest(line + 6); }
         else if (!strcmp(op, "grassdim")) { float k = 1; sscanf(line, "%*s %f", &k); cfg.grassBright = (int)(k * 100 + .5f); Log("cmd grass brightness %d%%", cfg.grassBright); }
         else if (!strcmp(op, "exit")) { Log("cmd exit"); TerminateProcess(GetCurrentProcess(), 0); }
@@ -953,7 +955,7 @@ bool ApplyPatches(HMODULE exe) {
     if (g_build == 9 && g_gfxPatched) {
         static const uint8_t gate[20] = { 0x8b,0x8e,0x18,0x01,0,0, 0x3b,0xcf, 0x75,0x0a, 0x8b,0x96,0x1c,0x01,0,0, 0x3b,0xd3, 0x74,0x23 };
         uint8_t* at = (uint8_t*)(0x6e2997 + g_delta);
-        if (!memcmp(at, gate, sizeof gate)) { t_drawGo = 0x6e29ab + g_delta; t_drawSkip = 0x6e29ce + g_delta;
+        if (!memcmp(at, gate, sizeof gate) && InstallSmooth()) { t_drawGo = 0x6e29ab + g_delta; t_drawSkip = 0x6e29ce + g_delta;
             uint8_t b[20]; memset(b, 0x90, sizeof b); b[0] = 0xe9; *(int32_t*)(b + 1) = (int32_t)((uintptr_t)Stub_DrawGate - ((uintptr_t)at + 5)); Poke((uintptr_t)at, b, sizeof b); }
         else Log("Smoothed frames unavailable (code does not match)");
     }

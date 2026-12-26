@@ -21,7 +21,7 @@ static void WriteF(const char* k, float v) { char b[32]; snprintf(b, sizeof b, "
 #define FIELDS(I, F) \
     I(FrameRate, frameRate, 30, 240) I(DepthOfField, dof, 0, 1) I(Vignette, vignette, 0, 1) I(ColorGrading, colorGrade, 0, 1) \
     I(Fog, fog, 0, 1) F(BloomStrength, bloomStrength, 0, 2) F(ShadowDistance, shadowDistance, .5f, 3) F(DrawDistance, drawDistance, .5f, 4) \
-    F(DetailDistance, lodDistance, .5f, 4) F(GrassDensity, grass, 0, 4) I(AnisotropicFiltering, anisotropy, 0, 16) I(ShowFrameRate, showFps, 0, 1) I(MorePads, morePads, 0, 1) I(ButtonIcons, buttonIcons, 0, 2) I(Supersampling, ssaa, 1, 4) I(BorderlessWindow, borderless, 0, 1) I(MenuKey, menuKey, 1, 254) F(ControllerSensitivity, padSens, 3, 12) I(GrassDistance, grassReach, 0, 3) I(GrassBrightness, grassBright, 20, 100) I(TAA, taa, 0, 1) I(TAASharpness, taaSharp, 0, 100) I(NetworkMode, netMode, 0, 3) I(NetworkPort, netPort, 1024, 65000) I(ShadowQuality, shadowRes, 0, 1) I(SmokeAndDust, smoke, 0, 1) I(SplitTwoPlayers, splitLayout, 0, 1) I(Vulkan, vulkan, 0, 1) I(WideHUD, hudEdges, 0, 1)
+    F(DetailDistance, lodDistance, .5f, 4) F(GrassDensity, grass, 0, 4) I(AnisotropicFiltering, anisotropy, 0, 16) I(ShowFrameRate, showFps, 0, 1) I(MorePads, morePads, 0, 1) I(ButtonIcons, buttonIcons, 0, 2) I(Supersampling, ssaa, 1, 4) I(BorderlessWindow, borderless, 0, 1) I(MenuKey, menuKey, 1, 254) F(ControllerSensitivity, padSens, 3, 12) I(GrassDistance, grassReach, 0, 3) I(GrassBrightness, grassBright, 20, 100) I(TAA, taa, 0, 1) I(TAASharpness, taaSharp, 0, 100) I(NetworkMode, netMode, 0, 3) I(NetworkPort, netPort, 1024, 65000) I(ShadowQuality, shadowRes, 0, 1) I(SmokeAndDust, smoke, 0, 1) I(SplitTwoPlayers, splitLayout, 0, 1) I(Vulkan, vulkan, 0, 1) I(WideHUD, hudEdges, 0, 1) I(CheckForUpdates, updateCheck, 0, 1)
 static const int kSettingsVersion = 3;
 const char* ModDir() { return s_dir; }
 void LoadSettings() {
@@ -245,6 +245,19 @@ void DiagWatchAbort(HMODULE m) {   // a Direct3D replacement's own runtime (DXVK
     for (const char* l : lib) { HMODULE c = GetModuleHandleA(l); if (!c) c = LoadLibraryA(l); void* f = c ? (void*)GetProcAddress(c, "abort") : nullptr; if (!f) continue;
         if (HookImport(m, l, "abort", (void*)Diag_AbortU)) { o_abortU = (void(__cdecl*)())f; Log("Watching %s abort() in d3d9.dll", l); return; } }
 }
+// Test builds: once the game's window is gone, say every second whether the process still runs and where its main thread is.
+static HANDLE s_mainThread;
+static DWORD WINAPI QuitWatch(void*) {
+    for (int s = 1; s <= 20; s++) { Sleep(1000); static uintptr_t st[2000]; int n = 0; CONTEXT c = {}; c.ContextFlags = CONTEXT_CONTROL;
+        if (SuspendThread(s_mainThread) != (DWORD)-1) { if (GetThreadContext(s_mainThread, &c)) { SIZE_T got = 0; ReadProcessMemory(GetCurrentProcess(), (void*)c.Esp, st + 1, sizeof st - 8, &got); if (!got) ReadProcessMemory(GetCurrentProcess(), (void*)c.Esp, st + 1, 2048, &got); st[0] = c.Eip; n = (int)(got / 4) + 1; } ResumeThread(s_mainThread); }
+        char line[900]; int k = 0; HMODULE exe = GetModuleHandleA(nullptr);
+        for (int i = 0, shown = 0; i < n && shown < 22 && k < 850; i++) { HMODULE m = nullptr; char mn[MAX_PATH]; if (st[i] < 0x10000 || !GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)st[i], &m) || !m) continue;
+            if (m == exe) k += snprintf(line + k, sizeof line - k, " g%x", (unsigned)(st[i] - (uintptr_t)m)); else { GetModuleFileNameA(m, mn, sizeof mn); const char* b = strrchr(mn, '\\'); if (i && _strnicmp(b + 1, "dinput8", 7)) continue; k += snprintf(line + k, sizeof line - k, " %.10s+%x", b + 1, (unsigned)(st[i] - (uintptr_t)m)); } shown++; }
+        Log("test: still running %d s after the window closed; main thread at%s", s, k ? line : " ?"); }
+    return 0;
+}
+void DiagQuitWatch() { static bool on; if (on) return; on = true; Log("test: the game's window is closing");
+    DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &s_mainThread, 0, FALSE, DUPLICATE_SAME_ACCESS); CloseHandle(CreateThread(nullptr, 0, QuitWatch, nullptr, 0, nullptr)); }
 static LONG CALLBACK CrashLog(EXCEPTION_POINTERS* e) {
     DWORD c = e->ExceptionRecord->ExceptionCode;
     if (c == 0xE06D7363) { static LONG nx; if (InterlockedIncrement(&nx) <= 4) {
@@ -275,7 +288,7 @@ static LONG CALLBACK CrashLog(EXCEPTION_POINTERS* e) {
 #endif
 BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID) {
     if (why != DLL_PROCESS_ATTACH) return TRUE;
-    DisableThreadLibraryCalls(self);
+    DisableThreadLibraryCalls(self); UpdateWaitForOld();
     GetModuleFileNameA(self, s_dir, sizeof s_dir); if (char* s = strrchr(s_dir, '\\')) *s = 0;
     SplitEarly();
     snprintf(s_ini, sizeof s_ini, "%s\\IronBrigadeReborn.ini", s_dir);
@@ -285,7 +298,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID) {
         char old[MAX_PATH]; snprintf(old, sizeof old, "%s\\GraphicsPlus.ini", s_dir); MoveFileA(old, s_ini);
         snprintf(old, sizeof old, "%s\\GraphicsPlus.log", s_dir); DeleteFileA(old);
     }
-    DeleteFileA(s_log); Log("Iron Brigade Reborn 3.5.5"); LoadSettings(); SplitSettings(); RendererEarly();
+    DeleteFileA(s_log); Log("Iron Brigade Reborn %s", IBR_VERSION); LoadSettings(); SplitSettings(); RendererEarly();
 #ifdef DIAG
     AddVectoredExceptionHandler(1, CrashLog);
     { HMODULE crt = GetModuleHandleA("msvcr90.dll"); if (crt) { o_abort = (void(__cdecl*)())GetProcAddress(crt, "abort"); o_purecall = (int(__cdecl*)())GetProcAddress(crt, "_purecall"); }
@@ -294,10 +307,12 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID) {
     if (GetFileAttributesA(s_ini) == INVALID_FILE_ATTRIBUTES) SaveSettings();
     if (HMODULE u = GetModuleHandleA("user32.dll")) if (auto f = (BOOL(WINAPI*)())GetProcAddress(u, "SetProcessDPIAware")) f();   // otherwise Windows stretches a 4K window
     HMODULE exe = GetModuleHandleA(nullptr); if (ApplyPatches(exe) && g_build == 9) { InstallMenu(exe); InstallIcons(exe); InstallWide(); }
+    InstallWindow(exe);
     InstallDisplay(exe);
     InstallSound(exe);
     InstallPads(exe);
     InstallSplit(exe);
     if (!HookImport(exe, "d3d9.dll", "Direct3DCreate9", (void*)Hook_Direct3DCreate9)) Log("Could not hook Direct3D: the settings panel will not appear");
+    if (g_build == 9) UpdateCheckNow();
     return TRUE;
 }

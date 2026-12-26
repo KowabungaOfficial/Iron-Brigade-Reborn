@@ -22,7 +22,7 @@ void ApplyPreset(int n) {
     if (n == 1) { cfg.dof = cfg.vignette = 0; return; }
     if (n == 3) { cfg.drawDistance = 2; cfg.lodDistance = 2; cfg.shadowDistance = 2; cfg.grass = 1; cfg.grassReach = 3; cfg.shadowRes = 1; cfg.anisotropy = 16; return; }
     if (n != 4) d.padSens = cfg.padSens;           // presets leave the controller alone; Restore Defaults resets it
-    d.frameRate = cfg.frameRate; d.menuKey = cfg.menuKey; d.showFps = cfg.showFps; d.morePads = cfg.morePads; d.buttonIcons = cfg.buttonIcons; d.borderless = cfg.borderless; d.splitLayout = cfg.splitLayout; d.vulkan = cfg.vulkan; d.hudEdges = cfg.hudEdges;
+    d.frameRate = cfg.frameRate; d.menuKey = cfg.menuKey; d.showFps = cfg.showFps; d.morePads = cfg.morePads; d.buttonIcons = cfg.buttonIcons; d.borderless = cfg.borderless; d.splitLayout = cfg.splitLayout; d.vulkan = cfg.vulkan; d.hudEdges = cfg.hudEdges; d.updateCheck = cfg.updateCheck;
     if (n == 2) { d.dof = d.vignette = 1; d.anisotropy = 0; d.grassBright = 100; }
     cfg = d;
 }
@@ -40,10 +40,12 @@ static float GetValue(int id) {
     case 18: return DisplayBorderless() ? 1.0f : 0.0f;
     case 19: return cfg.padSens;
     case 23: return (float)cfg.grassBright;  case 24: return (float)cfg.taa;   case 25: return (float)cfg.taaSharp;
-    case 26: return (float)cfg.vulkan;   case 27: return (float)cfg.hudEdges;
+    case 26: return (float)cfg.vulkan;   case 27: return (float)cfg.hudEdges;   case 28: return (float)cfg.updateCheck;
     case 30: return cfg.frameRate != g_ownRate ? 1.0f : 0.0f;
     case 31: return RendererRestartPending() ? 1.0f : cfg.vulkan && RendererInUse() != 1 ? 2.0f : 0.0f;   // Vulkan: restart, or not available
     case 50: return SplitRunning() ? 1.0f : 0.0f;
+    case 54: UpdateMenu(true); return 0;                                    // the title screen's main menu is open (menu/pause.py)
+    case 55: UpdateMenu(false); return 0;                                   // something was chosen in it
     case 51: return ReticleSpotNow();
     case 52: { extern float WideHudExtra(); return WideHudExtra(); }        // the HUD movies (menu/build_wide.py): room at each side
     case 53: { extern float WideGameLayout(); return WideGameLayout(); }    // 1 when the game uses its wide layout, 0 its 4:3 one              // the HUD, every update: where the reticle goes now
@@ -72,6 +74,7 @@ static void SetValue(int id, float v) {
     case 23: cfg.grassBright = (int)Clamp(v + 0.5f, 20, 100); break;   case 24: cfg.taa = b; break;
     case 25: cfg.taaSharp = (int)Clamp(v + 0.5f, 0, 100); break;
     case 26: cfg.vulkan = b; break;      case 27: cfg.hudEdges = b; break;
+    case 28: cfg.updateCheck = b; if (b) UpdateCheckNow(); break;
     case 40: ApplyPreset(i); SaveSettings(); break;
     case 41: SaveSettings(); break;
     case 50: SplitMenuPressed(); break;
