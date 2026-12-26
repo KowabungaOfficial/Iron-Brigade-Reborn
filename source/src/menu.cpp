@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <math.h>
 #include "menu_data.h"
 #include "pause_data.h"
 #include "hud_data.h"
@@ -21,11 +22,12 @@ void ApplyPreset(int n) {
     Settings d;
     if (n == 1) { cfg.dof = cfg.vignette = 0; return; }
     if (n == 3) { cfg.drawDistance = 2; cfg.lodDistance = 2; cfg.shadowDistance = 2; cfg.grass = 1; cfg.grassReach = 3; cfg.shadowRes = 1; cfg.anisotropy = 16; return; }
-    if (n != 4) d.padSens = cfg.padSens;           // presets leave the controller alone; Restore Defaults resets it
+    if (n != 4) { d.padSens = cfg.padSens; d.gyroMode = cfg.gyroMode; d.gyroSens = cfg.gyroSens; d.gyroSpace = cfg.gyroSpace; }       // presets leave the controller alone; Restore Defaults resets it
     d.frameRate = cfg.frameRate; d.menuKey = cfg.menuKey; d.showFps = cfg.showFps; d.morePads = cfg.morePads; d.buttonIcons = cfg.buttonIcons; d.borderless = cfg.borderless; d.splitLayout = cfg.splitLayout; d.vulkan = cfg.vulkan; d.hudEdges = cfg.hudEdges; d.updateCheck = cfg.updateCheck;
     if (n == 2) { d.dof = d.vignette = 1; d.anisotropy = 0; d.grassBright = 100; }
     cfg = d;
 }
+static float Clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static float GetValue(int id) {
     switch (id) {
     case 1: return (float)IndexOf(kRates, cfg.frameRate);
@@ -43,6 +45,8 @@ static float GetValue(int id) {
     case 26: return (float)cfg.vulkan;   case 27: return (float)cfg.hudEdges;   case 28: return (float)cfg.updateCheck;
     case 30: return cfg.frameRate != g_ownRate ? 1.0f : 0.0f;
     case 31: return RendererRestartPending() ? 1.0f : cfg.vulkan && RendererInUse() != 1 ? 2.0f : 0.0f;   // Vulkan: restart, or not available
+    case 60: return (float)cfg.gyroMode;     case 61: return Clamp(floorf(cfg.gyroSens * 4 + .5f) - 1, 0, 39);       // the menu's steps: 0.25, 0.50 and so on
+    case 62: return (float)cfg.gyroSpace;    case 63: return GyroCalState() == kCalRunning ? 1.0f : 0.0f;
     case 50: return SplitRunning() ? 1.0f : 0.0f;
     case 54: UpdateMenu(true); return 0;                                    // the title screen's main menu is open (menu/pause.py)
     case 55: UpdateMenu(false); return 0;                                   // something was chosen in it
@@ -51,7 +55,6 @@ static float GetValue(int id) {
     case 53: { extern float WideGameLayout(); return WideGameLayout(); }    // 1 when the game uses its wide layout, 0 its 4:3 one              // the HUD, every update: where the reticle goes now
     } return 0;
 }
-static float Clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static void SetValue(int id, float v) {
     int b = v > 0.5f, i = (int)(v + 0.5f);
 #ifdef BENCH
@@ -77,6 +80,10 @@ static void SetValue(int id, float v) {
     case 28: cfg.updateCheck = b; if (b) UpdateCheckNow(); break;
     case 40: ApplyPreset(i); SaveSettings(); break;
     case 41: SaveSettings(); break;
+    case 60: if (i >= 0 && i <= 2) cfg.gyroMode = i; break;
+    case 61: cfg.gyroSens = Clamp((float)(i + 1) / 4, .1f, 10); break;
+    case 62: if (i >= 0 && i <= 3) cfg.gyroSpace = i; break;
+    case 63: if (b) GyroCalibrate(); break;
     case 50: SplitMenuPressed(); break;
     }
 }

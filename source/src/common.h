@@ -13,7 +13,7 @@
 #endif
 
 #ifndef IBR_VERSION
-#define IBR_VERSION "3.5.6"          // also in README.md and README.txt
+#define IBR_VERSION "3.6.0"          // also in README.md and README.txt
 #endif
 #define IBR_WIDE2(s) L##s
 #define IBR_WIDE(s) IBR_WIDE2(s)
@@ -36,6 +36,9 @@ struct Settings {
     int   smoke = 1;            // smoke and dust clouds (the game's alpha-blended particles) drawn
     int   shadowRes = 0;        // sun shadow maps: 0 the game's 1216 x 1216 per cascade, 1 twice as fine (2432 x 2432)
     float padSens = 8.5f;       // camera turn speed with a controller, on the game's Mouse Sensitivity scale (3 to 12)
+    int   gyroMode = 0;         // gyro aiming: 0 off, 1 always, 2 only while aiming (left trigger, or looking through a scope)
+    float gyroSens = 1.0f;      // 1: the camera turns as far as the controller
+    int   gyroSpace = 0;        // which turns count: 0 player space, 1 world space, 2 local yaw, 3 local roll
     int   splitLayout = 0;      // split screen with two players: 0 one above the other, 1 side by side
     int   taa = 0;              // temporal anti-aliasing (off by default)
     int   taaSharp = 50;        // TAA Sharpness, 0 (none) to 100
@@ -94,6 +97,15 @@ enum { kPadXbox = 0, kPadPlayStation = 1, kPadNintendo = 2, kPadOther = 3 };
 struct PadInfo { int slot, kind; bool mapped; char name[80]; };
 int  PadList(PadInfo* out, int max);       // connected controllers
 bool PadsBySdl();                          // SDL is reading the controllers
+// gyro.cpp: gyro aiming
+enum { kCalNone = 0, kCalRunning = 1, kCalDone = 2, kCalMoved = 3, kCalNoGyro = 4 };
+void InstallGyro();
+void GyroCalibrate();                      // measure the gyro's drift now: the controller has to lie still
+int  GyroCalState();                       // kCal*: running, or how it ended (for five seconds)
+int  GyroCount();                          // connected controllers with a gyro
+bool GyroOf(int slot);                     // this one has a gyro (PadInfo::slot)
+float SettingVFov();                       // patches.cpp: the FOV setting, in vertical degrees
+void PadsQuiet();                          // the game is closing: stop every rumble
 bool PadsHideDirectInput();                // the game's own DirectInput pads must be hidden (SDL reads them)
 extern volatile LONG g_padKind;            // kind of the pad used last
 extern volatile LONG g_padLookTick, g_mouseLookTick;   // when the right stick / the mouse last turned the camera (GetTickCount)
@@ -172,11 +184,14 @@ struct SplitIn {
     volatile LONG mx, my, mz;    // mouse movement so far (totals that only grow)
     uint8_t mb[8];               // mouse buttons
     volatile LONG rumble;        // low << 16 | high: what that player's copy wants (written by that copy)
+    volatile LONG gx, gy, gt;    // gyro aiming: turned to the right and up so far (1/8192 degree), microseconds between reports
+    volatile LONG zoom;          // that player looks through a scope (written by that copy)
 };
 SplitIn* SplitNetInput(int player);         // splitnet.cpp: in the shared memory
 int  SplitPadOwner(int padId);              // -1 split screen input is off, 0 nobody's, else the player
 void SplitPadSeen(int padId, int icons, const char* name, const void* xpad);   // pad.cpp's thread: every controller, every pass
 void SplitPadGone(int padId);
+void SplitPadBack(int padId, int icons, const char* name);   // takes the seat of a player whose controller is gone, if there is one
 void SplitPadOut(int player, int icons, const void* xpad);
 bool SplitRumbleFor(int player, WORD* low, WORD* high);
 int  SplitKbmOwner();                       // -1 off, 0 nobody, else the player with the keyboard and mouse

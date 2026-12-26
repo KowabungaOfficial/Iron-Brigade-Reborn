@@ -10,7 +10,7 @@
 struct Pair { uint8_t* pc; uint8_t* ps; int make; void* made; };   // the game's texture resources (ps: null when made here)
 // resource -> the game's texture -> its Direct3D texture (read each time: the game may rebuild textures after a mode change)
 static void* D3D(uint8_t* res) { uint8_t* t = res ? *(uint8_t**)res : nullptr; return t ? *(void**)(t + 0x10) : nullptr; }
-static Pair s_pair[48]; static volatile LONG s_n = 0;
+static Pair s_pair[64]; static volatile LONG s_n = 0;
 extern "C" { uintptr_t t_lookup; void __cdecl OnIconLookup(const char* path, uint32_t handle); }
 static uint8_t* (__stdcall *t_lock)(uint32_t index, void* type); static void* s_texType;
 
@@ -26,6 +26,8 @@ static uint8_t* Lock(uint32_t h) { return (h & 1) ? t_lock(h >> 4, s_texType) : 
 struct Extra { const char* src; const char* ps; int make; };
 static const Extra kExtra[] = {
     { "HUD3DSpace/btn_y", "BUTTON_Y", 0 },               // the Y shown over things in the world
+    { "HUD3DSpace/A_Btn", "BUTTON_A", 0 }, { "HUD3DSpace/B_Btn", "BUTTON_B", 0 }, { "HUD3DSpace/X_Btn", "BUTTON_X", 0 }, { "HUD3DSpace/Y_Btn", "BUTTON_Y", 0 },      // "press to use" prompts
+    { "MatchmakeLobbyHUD2/A_Btn", "BUTTON_A", 0 }, { "MatchmakeLobbyHUD2/B_Btn", "BUTTON_B", 0 }, { "MatchmakeLobbyHUD2/X_Btn", "BUTTON_X", 0 }, { "MatchmakeLobbyHUD2/Y_Btn", "BUTTON_Y", 0 },
     { "HowToPlay/icon_lb", "BUTTON_ShoulderLeft", 0 },
     { "HowToPlay/arrow_LB", nullptr, 1 }, { "HowToPlay/arrow_RB", nullptr, 1 },
     { "HUD/hud_dpad_LB", nullptr, 1 },                   // the weapon wheel in the HUD
@@ -61,7 +63,7 @@ extern "C" void __cdecl OnIconLookup(const char* path, uint32_t handle) {
 #endif
 }
 bool UsePsIcons() { return cfg.buttonIcons == 2 || (cfg.buttonIcons == 0 && g_padKind == kPadPlayStation); }
-static void* s_from[48]; static void* s_to[48]; static int s_live = 0; static bool s_on = false;
+static void* s_from[64]; static void* s_to[64]; static int s_live = 0; static bool s_on = false;
 void* Relabelled(IDirect3DDevice9* dev, void* src);   // below
 void IconRefresh(void* dev) {                        // once per frame, on the render thread
     s_on = s_n && UsePsIcons(); if (!s_on) return;

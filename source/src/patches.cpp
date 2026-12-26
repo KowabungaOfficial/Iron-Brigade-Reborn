@@ -232,7 +232,7 @@ extern "C" float __cdecl Fov_ToMenu(float v) { r_shownH = VerticalToHorizontal(v
 // follows your FOV setting, which your own camera settles on (it eases there over about a second after a change).
 extern "C" { uintptr_t t_setRetBack, t_showBack; }
 static float r_baseY = -1;                                      // the game's own spot for the reticle (its ReticleLocation)
-static float SettingVFov() {                                    // the FOV setting: vertical degrees, as the menu stores it
+float SettingVFov() {                                           // the FOV setting: vertical degrees, as the menu stores it
     // A FOV picked in the main menu reaches the mission's player only after its HUD has started, so prefer the value
     // last picked in a menu (the game's own "set FOV" always goes through Fov_FromMenu).
     if (r_menuFov > 1 && r_menuFov < 179) return r_menuFov;
@@ -458,6 +458,13 @@ static void DiagPump() {
         else if (!strcmp(op, "split")) { extern void SplitTestBegin(int, int); int n = 2, lay = 0, kb = 1; sscanf(line, "%*s %d %d %d", &n, &lay, &kb); cfg.splitLayout = lay; SplitTestBegin(n, kb); }
         else if (!strcmp(op, "vpad")) { extern void PadVirtual(int, unsigned, int, int, int, int, DWORD); int k = 1, lx = 0, ly = 0, rx = 0, ry = 0; unsigned b = 0, ms = 200;
             sscanf(line, "%*s %d %x %d %d %d %d %u", &k, &b, &lx, &ly, &rx, &ry, &ms); if (k == 0) for (int i = 1; i <= 4; i++) PadVirtual(i, b, lx, ly, rx, ry, ms); else PadVirtual(k, b, lx, ly, rx, ry, ms); }
+        else if (!strcmp(op, "vgyro")) { extern void PadVirtualGyro(int, float, float, float, DWORD, float); int k = 1; float x = 0, y = 0, z = 0, d = 0; unsigned ms = 1000; sscanf(line, "%*s %d %f %f %f %u %f", &k, &x, &y, &z, &ms, &d); PadVirtualGyro(k, x, y, z, ms, d); }
+        else if (!strcmp(op, "vtrig")) { extern void PadVirtualTriggers(int, int, int, DWORD); int k = 1, l = 0, r = 0; unsigned ms = 1000; sscanf(line, "%*s %d %d %d %u", &k, &l, &r, &ms); PadVirtualTriggers(k, l, r, ms); }
+        else if (!strcmp(op, "vtilt")) { extern void PadVirtualTilt(int, float); int k = 1; float d = 0; sscanf(line, "%*s %d %f", &k, &d); PadVirtualTilt(k, d); }
+        else if (!strcmp(op, "gyro")) { sscanf(line, "%*s %d %f %d", &cfg.gyroMode, &cfg.gyroSens, &cfg.gyroSpace); Log("cmd gyro: mode %d, sensitivity %.2f, space %d", cfg.gyroMode, cfg.gyroSens, cfg.gyroSpace); }
+        else if (!strcmp(op, "gyrocal")) GyroCalibrate();
+        else if (!strcmp(op, "mouse")) { extern volatile LONG g_testMx, g_testMy; int x = 0, y = 0; sscanf(line, "%*s %d %d", &x, &y); g_testMx = x; g_testMy = y; }
+        else if (!strcmp(op, "vmodel")) { extern void PadVirtualModel(int, unsigned, unsigned); int k = 1; unsigned v = 0, p = 0; sscanf(line, "%*s %d %x %x", &k, &v, &p); PadVirtualModel(k, v, p); }
         else if (!strcmp(op, "splitv")) { extern void SplitTestVirtual(int); int n = 2; sscanf(line, "%*s %d", &n); SplitTestVirtual(n); }
         else if (!strcmp(op, "lag")) { extern void SplitNetTestLag(DWORD); unsigned ms = 0; sscanf(line, "%*s %u", &ms); SplitNetTestLag(ms); }
         else if (!strcmp(op, "keep")) { extern void SplitNetTestKeep(bool); int on = 1; sscanf(line, "%*s %d", &on); SplitNetTestKeep(on != 0); }
@@ -935,7 +942,7 @@ bool ApplyPatches(HMODULE exe) {
         uint32_t h = (uint32_t)(uintptr_t)Hook_ShowOptions; Poke(VA(0xb3d066), &h, 4);
         s_pCascadeEnd = (float*)VA(0xd040a4); if (*s_pCascadeEnd == 228.0f) s_cascadeEnd = 228.0f; else Log("Shadow distance unavailable");
         g_gfxPatched = true; Log("Effects, FOV and menu hooks installed");
-        PatchReticle();
+        PatchReticle(); InstallGyro();
 #ifdef DIAG
         { char fl[MAX_PATH], buf[256] = ""; snprintf(fl, sizeof fl, "%s\\ibflags.txt", ModDir()); if (FILE* f = fopen(fl, "rb")) { fread(buf, 1, sizeof buf - 1, f); fclose(f); }
           if (!strstr(buf, "nograss")) PatchGrass(); else Log("test: grass reach not patched");
