@@ -123,11 +123,13 @@ Features
   sunny maps such as the Pacific it is much brighter than the ground it grows from, and with Grass Distance whole
   islands glow. The mod draws it at 50% by default; 100% is the game's own brightness (Original Look sets 100%).
 - **Presets:** Clean Image, Original Look and Highest Quality.
-- **Controllers:** Xbox 360 / One / Series, PlayStation 5 / 5 Edge / 4 / 3, Switch Pro and
-  Joy-Cons, 8BitDo, Stadia, Luna and hundreds of other pads, by cable or Bluetooth.
-  Plug in any time, with vibration. Any connected pad controls player 1.
+- **Controllers:** Xbox 360 / One / Series, PlayStation 5 / 5 Edge / 4 / 3, Switch and Switch 2 Pro and
+  Joy-Cons, GameCube, Wii U Pro, Steam Controller, 8BitDo, Flydigi, Stadia, Luna and hundreds of
+  other pads, by cable or Bluetooth. Plug in any time, with vibration. Any connected pad controls player 1.
 - **Controller sensitivity:** its own slider, next to the game's Mouse Sensitivity, so the
   stick and the mouse each turn the camera at their own speed.
+- **Gyro aiming:** turn a DualSense, DualShock 4, Switch Pro, Joy-Con or any other controller with a gyro to aim, as
+  directly as with a mouse. See [Gyro aiming](#gyro-aiming).
 - **Button icons that follow your device:** keyboard keys, Xbox buttons, or PlayStation
   buttons taken from the game's own PlayStation 3 artwork.
 - **Split screen:** 2 to 4 players on one PC, each with their own controller (or the keyboard and mouse), their
@@ -152,7 +154,8 @@ Help & Options > Settings & Controls
 
 | Page | Options |
 | --- | --- |
-| Settings & Controls | Invert Camera Y, Controller Vibration, Mouse Sensitivity, Controller Sensitivity, FOV (right end = 120), the remapping pages, Audio Settings, Display Settings, Graphics Options |
+| Settings & Controls | Invert Camera Y, Controller Vibration, Mouse Sensitivity, Controller Sensitivity, FOV (right end = 120), the remapping pages, Gyro Aiming, Audio Settings, Display Settings, Graphics Options |
+| Gyro Aiming | Gyro aiming (off, always on, while aiming), gyro sensitivity, gyro space, gyro calibration |
 | Display Settings | Subtitles, brightness, resolution, fullscreen, borderless window, VSync, shadows, SSAO, FXAA, TAA, TAA sharpness, bloom on/off |
 | Graphics Options | Frame rate, frame rate counter, supersampling, texture filter, shadow quality, shadow distance, draw distance, object detail, grass, grass distance, grass brightness, Vulkan (DXVK) |
 | Graphics Options > More Options | Fog, smoke and dust, bloom strength, depth of field, vignette, color grading, button icons, more pads, HUD at screen edges, check for updates, presets (Clean Image, Original Look, Highest Quality) |
@@ -173,7 +176,7 @@ Updates
 A few seconds after the game starts, the mod asks GitHub for the latest release. If it is newer than yours, the main
 menu shows this, once each time you start the game:
 
-> **Update Available (3.5.6 → 3.5.7)**
+> **Update Available (3.5.6 → 3.6.0)**
 > Would you like to download and install the latest update?
 > [Yes] [No] [Never Show Again]
 
@@ -239,11 +242,15 @@ Graphics Options > Vulkan (DXVK), and F10 > Display. On by default.
 Controllers and button icons
 -------
 
-- Every pad is read by SDL 2 (built into the DLL) and shown to the game as an Xbox pad.
+- Every pad is read by SDL 3 (built into the DLL) and shown to the game as an Xbox pad. Up to 16 can be connected.
 - On Automatic, button icons switch to a controller as soon as it is plugged in or picked up,
   and to the one still connected when another is unplugged. Set **Button Icons** to Xbox or
   PlayStation to fix them.
-- Switch pads work by their labels: A confirms, B goes back.
+- Nintendo pads, and others with Nintendo's letters, work by their labels: A confirms, B goes back.
+- Switch 2 controllers (and the GameCube ones for it) work over USB only. A GameCube adapter works with the driver that
+  Dolphin's guide installs (Zadig, WinUSB), in the adapter's Wii U / Switch mode.
+- PlayStation 3 pads need a driver on Windows: Sony's own, or [DsHidMini](https://github.com/nefarius/DsHidMini).
+- Steering wheels, flight sticks and throttles without a button map are left out, or at least can't push the camera.
 - A pad whose buttons come out wrong: put a line for it in `gamecontrollerdb.txt` next to
   `IronBrigade.exe` ([SDL format](https://github.com/mdqinc/SDL_GameControllerDB)).
 - **More Pads** off leaves only the game's own Xbox controller support.
@@ -252,6 +259,33 @@ Controllers and button icons
   the original game one setting drove both; Mouse Sensitivity now only sets the mouse. Whichever
   of the two you touched last turns the camera at its own speed.
 - Still Xbox-only: the LB/RB arrows on pilot selection and LS/RS on the leaderboards.
+
+
+Gyro aiming
+-------
+
+Help & Options > Settings & Controls > Gyro Aiming, or F10 > Gyro aiming. It is off until you turn it on.
+
+- Works with any controller SDL reads a gyro from: DualSense, DualShock 4, Switch Pro, Joy-Cons (a pair aims with the
+  right one), Steam Deck and others. Xbox controllers have no gyro.
+- The gyro turns the camera directly, like a mouse: sensitivity 1.00 turns the camera as far as the controller turned
+  (real world sensitivity), 2.00 twice as far. There is no dead zone and no smoothing in between, and Mouse
+  Sensitivity, Controller Sensitivity and Invert Camera Y don't change it. The sticks work as usual alongside. The menu
+  has steps of 0.25; F10 goes from 0.10 to 10.00.
+- **Always On**, or only **While Aiming**: while the left trigger is held, or while you look through a sniper cannon's
+  scope (press the right stick). In this game the left trigger fires the left arm's weapons, so While Aiming suits you
+  if you aim with those.
+- Zooming in (a narrower view) lowers the sensitivity in proportion, so the picture moves with your hand as before.
+- **Player Space** (the default) works however the controller is held, flat or upright: turning it left or right turns
+  the camera. World Space goes by where up is in the room for up and down too. Local Yaw counts only turns around the
+  controller's own upright axis, Local Roll only leaning it to the side, like a steering wheel.
+- Calibration is automatic while the controller rests. If the camera drifts all the same, put the controller down and
+  choose **Gyro Calibration > Calibrate Now**: it takes two seconds without movement.
+- Menus, dialogs and the F10 panel hold the camera still. In split screen every player's gyro turns their own camera, with
+  the same settings for all.
+- Steam Input passes a controller on as an Xbox pad without a gyro. For gyro aiming here, turn Steam Input off for
+  the game (Properties > Controller). The Steam Deck's built-in controls normally only reach a game through Steam Input
+  on SteamOS; there, Steam's own gyro-to-mouse does the same job.
 
 
 Supported game versions
@@ -355,9 +389,9 @@ Everything is in `source/`. It builds a 32-bit Windows DLL from Linux, macOS or 
 with [Zig](https://ziglang.org/) as the compiler.
 
 ```sh
-pip install ziglang       # Zig 0.17
+pip install ziglang cmake ninja   # Zig 0.17
 cd source
-./get-deps.sh             # Dear ImGui and SDL 2.32.10, checksum-verified
+./get-deps.sh             # Dear ImGui, GamepadMotionHelpers, and SDL 3.4.22 with libusb 1.0.30 (compiled here by build-sdl.sh)
 ./build.sh                # -> source/out/dinput8.dll
 ```
 
@@ -369,6 +403,7 @@ cd source
   and connections), `src/splitview.cpp` (putting every copy's picture on the screen) and `src/splitinput.cpp` (the join
   screen and passing each player's controller, keyboard and mouse to their copy).
 - `tools/gen_padmap.py` packs `third_party/gamecontrollerdb.txt` into `src/padmap_data.h`.
+- Gyro aiming: `src/gyro.cpp`, from the controller's reports to the game's camera.
 - `src/renderer.cpp` picks the renderer when the game starts: DXVK from the `dxvk` folder, or Windows' Direct3D 9.
 - Online co-op: `src/online.cpp` (the listen server, the lobby and connection calls the game makes to Steam, LAN
   discovery and the F10 panel) and `src/taa.cpp` for TAA. `p2p/ibnet` is `ibr_net.dll`, in Rust: the world list,
@@ -389,6 +424,8 @@ Credits
 -------
 
 - [SDL](https://www.libsdl.org/) and the [SDL Game Controller DB](https://github.com/mdqinc/SDL_GameControllerDB) (zlib licence)
+- [libusb](https://libusb.info/) (LGPL 2.1 or later), which SDL uses for Switch 2 pads and GameCube adapters
+- [GamepadMotionHelpers](https://github.com/JibbSmart/GamepadMotionHelpers) by Julian "Jibb" Smart (MIT): gyro calibration, player space and world space
 - [Dear ImGui](https://github.com/ocornut/imgui) (MIT)
 - `dxvk\d3d9.dll`: [DXVK](https://github.com/doitsujin/dxvk) 3.2.1, unmodified (zlib/libpng licence)
 - `ibr_net.dll`: [iroh](https://github.com/n0-computer/iroh), [tokio](https://tokio.rs/), [rustls](https://github.com/rustls/rustls) and the other Rust crates listed in `THIRD-PARTY-NOTICES.txt`
@@ -399,6 +436,20 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.6.0**
+- New: gyro aiming (Settings & Controls > Gyro Aiming, or F10) with any controller SDL reads a gyro from: DualSense, DualShock 4, Switch Pro, Joy-Cons, Steam Deck and others. The gyro turns the camera directly, like a mouse; sensitivity 1.00 turns it as far as the controller turned (real world sensitivity). Always on, or only while aiming (left trigger, or looking through a scope). Player space (the default) works however the controller is held; world space, local yaw and local roll are there too. Calibration is automatic while the controller rests, with Gyro Calibration > Calibrate Now if the camera drifts. A narrower view (a scope) lowers the sensitivity in proportion. In split screen each player's gyro turns their own camera. It is off until you turn it on.
+- Settings & Controls has an eleventh row for it. The longer tips in the F10 panel now wrap instead of running across the screen.
+- The controller library is now SDL 3 (3.4.22, the newest; it was SDL 2.32.10), with the newest list of community button maps. All controllers that worked before still do, with the same buttons and the same button icons.
+- New controllers: Switch 2 Pro Controller, Joy-Con 2 and the Switch 2 GameCube controller (USB), GameCube adapters with the WinUSB driver, Wii U Pro Controller, Wii Remote with Nunchuk or Classic Controller, Steam Controller (old and new), PlayStation 3 pads with Sony's Windows driver, and Flydigi, newer 8BitDo and HORI Steam pads in their own modes.
+- Fixed: with a PlayStation controller, the "press to use" prompts in the world (Customize Trench, Mission Briefing and so on) still showed Xbox buttons. They now show PlayStation buttons like the rest of the game.
+- Fixed: on a single Joy-Con held sideways, A acted as B and X as Y. A Joy-Con (R) now goes by its letters, and a Joy-Con (L), which has arrows, by position.
+- The most common cheap USB pads (DragonRise, sold under many names) now have their buttons in the right places instead of a guess.
+- Steering wheels, flight sticks and throttles no longer take part as if they were a pad, or push the camera because a pedal or throttle rests at one end. Pads that SDL doesn't know, but that carry PlayStation or Nintendo buttons, now get the right icons and letters.
+- Split screen: a controller that is unplugged or runs out of battery gets its player back when it returns, or any spare controller can take over by pressing a button. Before, that player had no controls for the rest of the session. The player's soldier or trench also no longer keeps walking after the controller has gone.
+- Split screen: player 1's button icons follow player 1's own controller from the start, not the one plugged in last.
+- Up to 16 connected controllers (8 before). Vibration stops when the game is closed. `gamecontrollerdb.txt` also works when the game folder's name has letters that aren't in English.
+- Tested: all 873 community button maps give the same buttons as in 3.5.6 (apart from the Joy-Con fix); over 20 kinds of controller, simulated down to the data they send, with every button, the sticks, vibration and unplugging; and in the game with virtual controllers, alone and in split screen. Gyro aiming: DualSense, DualSense Edge, DualShock 4, Switch Pro and Joy-Cons (alone and as a pair), simulated with their factory calibration, drift, noise and the tremor of a hand, and turned by known angles; and in the game on foot, in the trench, through a sniper cannon's scope, in menus and in split screen. No real controllers were at hand, and the Switch 2, Steam and Flydigi ones could not be simulated, so please [report](../../issues) one that doesn't work.
 
 **3.5.6**
 - Fixed: Enter, Esc and mouse clicks did nothing in the game's menus, so only a controller worked ([#17](../../issues/17)), and closing the game left it running without a window, with its sound still playing ([#18](../../issues/18)). Both had the same cause and came with 3.5.5 on Vulkan, when the game started in fullscreen and then went to a window (with Borderless Window off): DXVK puts its own message handler on the game's window in fullscreen, and couldn't take it off again because the mod's was on top of it. The game's window then no longer passed on any messages: no keys and clicks for the menus, and no word that the window had closed. The mod's handler now goes in when the game creates its window, underneath anything that is added later.

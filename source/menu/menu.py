@@ -52,6 +52,7 @@ def gpChoice(c, id, label, list):
         if this.gpId == 1:
             if this.gpOwner.gpGet(30) > 0.5: this.setLabel("RESTART GAME")
             else: this.setLabel("FRAME RATE")
+        if this.gpId == 63: this.gpOwner.gpCal = val
     c.update = up
 P.gpChoice = gpChoice
 
@@ -122,7 +123,24 @@ def gpFill():
     this.gpButton(b.r10, "PRESET: CLEAN IMAGE", "gpClean")
     this.gpButton(b.r11, "PRESET: ORIGINAL LOOK", "gpOriginal")
     this.gpButton(b.r12, "PRESET: HIGHEST QUALITY", "gpHighest")
+    this.gpFillGyro()
 P.gpFill = gpFill
+
+def gpFillGyro():
+    a = this.page8
+    a.h0.text = "GYRO AIMING"
+    this.gpChoice(a.r0, 60, "GYRO AIMING", ["OFF", "ALWAYS ON", "WHILE AIMING"])
+    this.gpChoice(a.r1, 61, "GYRO SENSITIVITY", ["0.25", "0.50", "0.75", "1.00", "1.25", "1.50", "1.75", "2.00", "2.25", "2.50", "2.75", "3.00", "3.25", "3.50", "3.75", "4.00", "4.25", "4.50", "4.75", "5.00", "5.25", "5.50", "5.75", "6.00", "6.25", "6.50", "6.75", "7.00", "7.25", "7.50", "7.75", "8.00", "8.25", "8.50", "8.75", "9.00", "9.25", "9.50", "9.75", "10.00"])
+    this.gpChoice(a.r2, 62, "GYRO SPACE", ["PLAYER SPACE", "WORLD SPACE", "LOCAL YAW", "LOCAL ROLL"])
+    this.gpChoice(a.r3, 63, "GYRO CALIBRATION", ["AUTOMATIC", "CALIBRATE NOW"])
+    a.gpOwner = this
+    def frame():
+        if this.gpOwner.gpCal > 0.5:
+            if this.gpOwner.gpGet(63) < 0.5:
+                this.gpOwner.gpCal = 0
+                this.gpOwner.gpChoice(this.r3, 63, "GYRO CALIBRATION", ["AUTOMATIC", "CALIBRATE NOW"])
+    a.onEnterFrame = frame
+P.gpFillGyro = gpFillGyro
 
 def gpClean():
     this.gpSet(40, 1)
@@ -137,13 +155,16 @@ def gpMore():
     this.gotoPage(7)
 def gpOpen():
     this.gotoPage(6)
+def gpGyro():
+    this.gotoPage(8)
 P.gpClean = gpClean
 P.gpOriginal = gpOriginal
 P.gpHighest = gpHighest
 P.gpMore = gpMore
 P.gpOpen = gpOpen
+P.gpGyro = gpGyro
 
-# Settings & Controls: ten rows on the shared background, Upload Error Reports (it reported to a server that is gone)
+# Settings & Controls: eleven rows on the shared background, Upload Error Reports (it reported to a server that is gone)
 # left out. Display: Borderless Window under Fullscreen, TAA and TAA Sharpness under the game's own anti-aliasing, every
 # row centred on its band.
 def initControls():
@@ -155,8 +176,8 @@ def initControls():
     p.camera_fov._y = ROW(SLI,4)
     p.controller_remapping._y = ROW(BTN,5)
     p.xbox_controller_remapping._y = ROW(BTN,6)
-    p.audio_options._y = ROW(BTN,7)
-    p.display_options._y = ROW(BTN,8)
+    p.audio_options._y = ROW(BTN,8)
+    p.display_options._y = ROW(BTN,9)
     p.upload_reports._visible = False
     q = this.page3
     q.subtitles._y = ROW(TOG,0)
@@ -168,6 +189,7 @@ def initControls():
     q.ssao._y = ROW(TOG,7)
     q.fxaa._y = ROW(TOG,8)
     q.bloom._y = ROW(TOG,11)
+    this.gpButton(p.gp_gyro, "GYRO AIMING", "gpGyro")
     this.gpButton(p.gp_graphics, "GRAPHICS OPTIONS", "gpOpen")
     this.gpFill()
 P.initControls = initControls
@@ -175,7 +197,7 @@ P.initControls = initControls
 def setupMenuControls():
     this.gp_setupMenuControls()
     p = this.page1
-    l1 = [p.invert_y, p.controller_vibration, p.camera_sensitivity, p.gp_padsens, p.camera_fov, p.controller_remapping, p.xbox_controller_remapping, p.audio_options, p.display_options, p.gp_graphics]
+    l1 = [p.invert_y, p.controller_vibration, p.camera_sensitivity, p.gp_padsens, p.camera_fov, p.controller_remapping, p.xbox_controller_remapping, p.gp_gyro, p.audio_options, p.display_options, p.gp_graphics]
     if this.iPage == 1:
         if this.m_bIsGamepad == False:
             l1.push(this.defaultsButton)
@@ -200,13 +222,17 @@ def setupMenuControls():
     b = this.page7
     la = [a.r0, a.r1, a.r2, a.r3, a.r4, a.r5, a.r6, a.r7, a.r8, a.r9, a.r10, a.r11, a.r12]
     lb = [b.r0, b.r1, b.r2, b.r3, b.r4, b.r5, b.r6, b.r7, b.r8, b.r9, b.r10, b.r11, b.r12]
+    g = this.page8
+    lg = [g.r0, g.r1, g.r2, g.r3]
     if this.m_bIsGamepad == False:
+        if this.iPage == 8: lg.push(this.backButton)
         if this.iPage == 6: la.push(this.backButton)
         if this.iPage == 7: lb.push(this.backButton)
     _global.Options.OptionsControl.setupMenu(l1, True)
     _global.Options.OptionsControl.setupMenu(l3, True)
     _global.Options.OptionsControl.setupMenu(la, True)
     _global.Options.OptionsControl.setupMenu(lb, True)
+    _global.Options.OptionsControl.setupMenu(lg, True)
 P.setupMenuControls = setupMenuControls
 
 # A twelfth row (the Display page) reaches down to the Back and Save buttons and the controller hint bar: there they sit
@@ -232,9 +258,11 @@ def gotoPage(page):
     this.gp_gotoPage(page)
     low = page > 5
     if page == 3: low = True
+    if page == 8: low = False
     this.gpLower(low)
     this.page6._visible = page == 6
     this.page7._visible = page == 7
+    this.page8._visible = page == 8
     if page > 5:
         this.page1._visible = False
         this.page2._visible = False
@@ -251,6 +279,7 @@ def gotoPage(page):
         this.hintbar.Layout()
         if page == 6: _global.g_Navigator.SetCurrentFocus(this.page6.r0)
         if page == 7: _global.g_Navigator.SetCurrentFocus(this.page7.r0)
+        if page == 8: _global.g_Navigator.SetCurrentFocus(this.page8.r0)
 P.gotoPage = gotoPage
 
 def exitToMenu():
@@ -260,8 +289,10 @@ def exitToMenu():
             this.gotoPage(6)
             _global.g_Navigator.SetCurrentFocus(this.page6.r12)
         else:
+            gyro = this.iPage == 8
             this.gotoPage(1)
-            _global.g_Navigator.SetCurrentFocus(this.page1.gp_graphics)
+            if gyro: _global.g_Navigator.SetCurrentFocus(this.page1.gp_gyro)
+            else: _global.g_Navigator.SetCurrentFocus(this.page1.gp_graphics)
         _global.Common.Sounds.PlaySound(_global.Common.Sounds.SOUND_BACK)
     else:
         this.gpSet(41, 0)

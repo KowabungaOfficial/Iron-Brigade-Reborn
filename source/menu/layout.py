@@ -17,10 +17,11 @@ OFF = {69: 0.8, 79: 2.0, 85: 0.8, 28: -15}
 # Graphics: frame rate, frame rate counter, supersampling, texture filter, shadow quality, shadow distance, draw
 # distance, object detail, grass, grass distance, grass brightness, Vulkan (DXVK), More Options. More Options: fog,
 # smoke and dust, bloom, depth of field, vignette, color grading, button icons, more pads, HUD at the screen's edges,
-# check for updates, three presets.
+# check for updates, three presets. Settings & Controls has an eleventh row of its own for the Gyro Aiming button.
 # A twelfth row (the Display page) reaches where the Back button and the controller hint bar sit, so there they are
 # drawn this much lower.
 ROWS6 = [CHO, TOG, CHO, CHO, CHO, SLI, SLI, SLI, SLI, CHO, SLI, TOG, BTN]
 LOWER = 24
 ROWS7 = [TOG, TOG, SLI, TOG, TOG, TOG, CHO, TOG, TOG, TOG, BTN, BTN, BTN]
+ROWS8 = [CHO, CHO, CHO, CHO]    # Gyro Aiming: when, sensitivity, space, calibration
 DEEPER = round(LOWER + LINES[10] - LINES[9], 1)    # and on the mod's own pages, with their thirteenth row, one row lower again

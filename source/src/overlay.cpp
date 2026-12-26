@@ -76,6 +76,7 @@ static LRESULT CALLBACK Hook_WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 #ifdef DIAG
     if (m == WM_DESTROY) { extern void DiagQuitWatch(); DiagQuitWatch(); }
 #endif
+    if (m == WM_DESTROY) PadsQuiet();
     if (m == WM_DESTROY) s_dev = nullptr;          // the game is closing: stop looking at its device
     if (m == WM_SIZE && LOWORD(l) && HIWORD(l)) { extern void WindowSizeSeen(int, int); WindowSizeSeen(LOWORD(l), HIWORD(l)); }
 #ifdef BENCH
@@ -236,7 +237,7 @@ static HRESULT WINAPI D29(IDirect3DDevice9* d, UINT w, UINT h, D3DFORMAT f, D3DM
 #endif
 
 // ------------------------------------------------------------ the panel
-static void Tip(const char* t) { if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", t); }
+static void Tip(const char* t) { if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort) && ImGui::BeginTooltip()) { ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32); ImGui::TextUnformatted(t); ImGui::PopTextWrapPos(); ImGui::EndTooltip(); } }
 static void Check(const char* n, int* v, const char* tip = nullptr) { bool b = *v != 0; if (ImGui::Checkbox(n, &b)) { *v = b; s_dirty = true; } if (tip) Tip(tip); }
 static void Mult(const char* n, float* v, float lo, float hi, const char* tip) { float p = *v * 100; if (ImGui::SliderFloat(n, &p, lo * 100, hi * 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) { *v = p / 100; s_dirty = true; } Tip(tip); }
 // Options the game itself owns: a byte in the player's options.
@@ -245,6 +246,14 @@ static void Native(const char* n, int profileOff, const char* tip) {
     ImGui::BeginDisabled(!p || !e); bool b = p && p[profileOff];
     if (ImGui::Checkbox(n, &b) && p && e) { p[profileOff] = b; s_dirty = true; InterlockedExchange(&g_requestSaveOptions, 1); }   // the game applies it itself
     ImGui::EndDisabled(); Tip(tip);
+}
+static const char* GyroCalText(int state) {
+    switch (state) {
+    case kCalRunning: return "Calibrating the gyro: put the controller down and leave it still.";
+    case kCalDone:    return "The gyro is calibrated.";
+    case kCalMoved:   return "The gyro was not calibrated: the controller did not lie still.";
+    case kCalNoGyro:  return "No controller with a gyro is connected.";
+    } return nullptr;
 }
 static void DrawPanel() {
     ImGuiIO& io = ImGui::GetIO(); float em = ImGui::GetFontSize();
@@ -341,8 +350,23 @@ static void DrawPanel() {
         Tip("Keyboard prompts appear by themselves when you use the keyboard.");
         { PadInfo p[8]; int n = PadList(p, 8); static const char* kinds[] = { "Xbox icons", "PlayStation icons", "Xbox icons, Nintendo letters", "Xbox icons" };
           if (!n) ImGui::TextDisabled(PadsBySdl() ? "No controller connected." : "Only the game's own Xbox controller support is on.");
-          for (int i = 0; i < n; i++) ImGui::Text("%s  (%s%s)", p[i].name, kinds[p[i].kind & 3], p[i].mapped ? "" : ", buttons guessed");
+          for (int i = 0; i < n; i++) ImGui::Text("%s  (%s%s%s)", p[i].name, kinds[p[i].kind & 3], GyroOf(p[i].slot) ? ", gyro" : "", p[i].mapped ? "" : ", buttons guessed");
           if (n > 1) ImGui::TextDisabled("Any of them controls the game."); }
+        ImGui::SeparatorText("Gyro aiming");
+        { static const char* gm[] = { "Off", "Always on", "While aiming (left trigger)" }; int m = cfg.gyroMode < 0 || cfg.gyroMode > 2 ? 0 : cfg.gyroMode;
+          if (ImGui::BeginCombo("Gyro aiming", gm[m])) { for (int i = 0; i < 3; i++) if (ImGui::Selectable(gm[i], i == m)) { cfg.gyroMode = i; s_dirty = true; } ImGui::EndCombo(); }
+          Tip("Turn the controller to turn the camera, as directly as a mouse. For controllers with a gyro: DualSense, DualShock 4, Switch Pro, Joy-Cons, Steam Deck and others. The sticks work as usual alongside. While aiming: while the left trigger is held (in this game it fires the left arm's weapons), or while looking through a scope.");
+          ImGui::BeginDisabled(!cfg.gyroMode);
+          if (ImGui::SliderFloat("Gyro sensitivity", &cfg.gyroSens, .1f, 10, "%.2f", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic)) s_dirty = true;
+          Tip("1.00 turns the camera as far as the controller turned (real world sensitivity), 2.00 twice as far. Aiming in lowers it in proportion to the narrower view.");
+          static const char* gs[] = { "Player space", "World space", "Local yaw", "Local roll" }; int p = cfg.gyroSpace < 0 || cfg.gyroSpace > 3 ? 0 : cfg.gyroSpace;
+          if (ImGui::BeginCombo("Gyro space", gs[p])) { for (int i = 0; i < 4; i++) if (ImGui::Selectable(gs[i], i == p)) { cfg.gyroSpace = i; s_dirty = true; } ImGui::EndCombo(); }
+          Tip("Player space works however the controller is held, flat or upright: turning it left or right turns the camera. World space goes by where up is in the room for up and down too. Local yaw: only turns around the controller's own upright axis count. Local roll: only leaning it to the side, like a steering wheel.");
+          ImGui::EndDisabled();
+          int c = GyroCalState(); ImGui::BeginDisabled(!GyroCount() || c == kCalRunning); if (ImGui::Button("Calibrate now")) GyroCalibrate(); ImGui::EndDisabled();
+          Tip("The gyro calibrates itself whenever the controller rests. If the camera drifts all the same, put the controller down, press this and leave it still for two seconds."); ImGui::SameLine();
+          if (const char* t = GyroCalText(c)) ImGui::TextWrapped("%s", t);
+          else ImGui::TextDisabled("%s", GyroCount() ? "Automatic while the controller rests." : "No controller with a gyro."); Tip("Steam Input passes controllers on without their gyro: turn it off for this game (in Steam: Properties, Controller)."); }
         ImGui::SeparatorText("Sound");
         { extern const char* SoundStatus(); ImGui::TextWrapped("%s", SoundStatus()); }
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
@@ -363,6 +387,9 @@ static void DrawHud() {
     if (g_optionsMenuOpen && !g_nativeMenu && !s_open) { char k[32] = "F10"; GetKeyNameTextA(MapVirtualKeyA(cfg.menuKey, 0) << 16, k, sizeof k);
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * .5f, em), 0, ImVec2(.5f, 0)); ImGui::SetNextWindowBgAlpha(.8f);
         if (ImGui::Begin("##hint", 0, fl)) ImGui::Text("Press %s for more graphics options: frame rate, depth of field, shadows and more", k); ImGui::End(); }
+    if (const char* t = s_open ? nullptr : GyroCalText(GyroCalState())) {      // Calibrate Now, chosen in the game's own menu
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * .5f, em), 0, ImVec2(.5f, 0)); ImGui::SetNextWindowBgAlpha(.85f);
+        if (ImGui::Begin("##gyro", 0, fl)) { ImGui::SetWindowFontScale(1.5f); ImGui::TextUnformatted(t); } ImGui::End(); }
 }
 
 // ------------------------------------------------------------ render thread
@@ -468,7 +495,7 @@ static HRESULT WINAPI Hook_Present(IDirect3DDevice9* d, const RECT* a, const REC
         if (!s_ui) InitUi(d);
         RefreshAf(d);
         bool join = SplitJoinOpen(), upd = UpdateOpen();
-        if (s_open || cfg.showFps || (g_optionsMenuOpen && !g_nativeMenu) || join || upd) {
+        if (s_open || cfg.showFps || (g_optionsMenuOpen && !g_nativeMenu) || join || upd || GyroCalState() != kCalNone) {
             IDirect3DSurface9 *rt = nullptr, *z = nullptr; D3DVIEWPORT9 vp; DWORD srgb = 0; d->GetRenderTarget(0, &rt); d->GetDepthStencilSurface(&z); d->GetViewport(&vp); d->GetRenderState(D3DRS_SRGBWRITEENABLE, &srgb);
             d->SetRenderTarget(0, bb); d->SetDepthStencilSurface(nullptr); d->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
             ImGuiIO& io = ImGui::GetIO(); io.DisplaySize = ImVec2((float)s_w, (float)s_h); io.MouseDrawCursor = s_open || upd;

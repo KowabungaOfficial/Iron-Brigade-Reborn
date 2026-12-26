@@ -1,4 +1,4 @@
-IRON BRIGADE REBORN 3.5.6
+IRON BRIGADE REBORN 3.6.0
 =========================
 
 INSTALL
@@ -26,8 +26,10 @@ UPDATES
 WHERE THE OPTIONS ARE
 Help & Options > Settings & Controls
 - Invert Camera Y, Controller Vibration, Mouse Sensitivity, Controller
-  Sensitivity, FOV, the remapping pages, Audio Settings, Display Settings
-  and GRAPHICS OPTIONS, all on one page.
+  Sensitivity, FOV, the remapping pages, GYRO AIMING, Audio Settings,
+  Display Settings and GRAPHICS OPTIONS, all on one page.
+- GYRO AIMING: gyro aiming (off, always on, while aiming), gyro
+  sensitivity, gyro space, gyro calibration.
 - FOV: the slider's right end is 120 degrees.
   Above the default 79 the reticle moves lower, and the guns still aim
   where it points. It moves as soon as you change the FOV, mid-mission
@@ -196,12 +198,15 @@ FIRST LAUNCH
 
 CONTROLLERS
 - Works with Xbox 360 / One / Series, PlayStation 5 / PS5 Edge / PS4 / PS3,
-  Switch Pro and Joy-Cons, and most other pads (8BitDo, Stadia, Luna,
+  Switch Pro and Joy-Cons, Switch 2 pads (by USB), GameCube, Wii U Pro,
+  Steam Controller, and most other pads (8BitDo, Flydigi, Stadia, Luna,
   generic USB pads). Cable or Bluetooth. Plug in or swap any time.
-  The controller library SDL 2.32 is built into dinput8.dll.
+  The controller library SDL 3.4 is built into dinput8.dll.
+- PlayStation 3 pads need a driver on Windows (Sony's, or DsHidMini).
+  GameCube adapters need the WinUSB driver (Zadig), as for Dolphin.
 - Every connected controller acts as player 1: just pick one up.
 - Vibration works on every pad that has it.
-- Switch pads: the buttons work as labelled (A confirms, B goes back).
+- Nintendo pads: the buttons work as labelled (A confirms, B goes back).
 - A pad whose buttons come out wrong: add a line for it to a file named
   gamecontrollerdb.txt next to IronBrigade.exe (SDL's format; the
   "SDL2 Gamepad Tool" can make one). Pads without any button map get the
@@ -209,6 +214,27 @@ CONTROLLERS
 - Steam Input or DS4Windows can stay on. If they are on and you want
   PlayStation icons, set BUTTON ICONS to PLAYSTATION.
 - MORE PADS OFF leaves only the game's own Xbox controller support.
+
+GYRO AIMING
+Settings & Controls > GYRO AIMING, or the F10 panel. Off until you turn
+it on. For any controller SDL reads a gyro from: DualSense, DualShock 4,
+Switch Pro, Joy-Cons, Steam Deck and others.
+- The gyro turns the camera directly, like a mouse. Sensitivity 1.00 turns
+  the camera as far as the controller turned (real world sensitivity).
+- ALWAYS ON, or only WHILE AIMING: while the left trigger is held, or while
+  you look through a sniper cannon's scope. In this game the left trigger
+  fires the left arm's weapons.
+- Zooming in (a narrower view) lowers the sensitivity in proportion.
+- PLAYER SPACE (the default) works however the controller is held. WORLD
+  SPACE, LOCAL YAW and LOCAL ROLL are there too.
+- Calibration is automatic while the controller rests. If the camera
+  drifts, put the controller down and choose GYRO CALIBRATION > CALIBRATE
+  NOW.
+- Split screen: every player's gyro turns their own camera.
+- Steam Input passes a controller on as an Xbox pad without a gyro: turn it
+  off for the game (Properties > Controller). On SteamOS the Steam Deck's
+  own controls normally only reach the game through Steam Input; use
+  Steam's own gyro-to-mouse there.
 
 BUTTON ICONS
 - The on-screen buttons follow what you use:
@@ -312,8 +338,9 @@ IF SOMETHING GOES WRONG
   The full source is at github.com/KowabungaOfficial/Iron-Brigade-Reborn.
 
 LICENCES
-Iron Brigade Reborn is MIT licensed (LICENSE). SDL 2 and the SDL Game
-Controller DB are used under the zlib licence, Dear ImGui under MIT.
+Iron Brigade Reborn is MIT licensed (LICENSE). SDL 3 and the SDL Game
+Controller DB are used under the zlib licence, Dear ImGui and
+GamepadMotionHelpers under MIT, and libusb under the LGPL 2.1 (or later).
 dxvk\d3d9.dll is DXVK 3.2.1, unmodified, under the zlib/libpng licence.
 ibr_net.dll is built from iroh, tokio, rustls and other Rust crates, each
 under its own licence (THIRD-PARTY-NOTICES.txt lists them all).
