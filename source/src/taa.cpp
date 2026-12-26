@@ -126,7 +126,8 @@ static const char kHlsl[] =
 "  if (d <= 0) d = cPrm.z;\n"                                              // sky: far away
 "  float2 n = float2(uv.x * 2 - 1, 1 - uv.y * 2) - cJit.xy;\n"
 "  float4 q = n.x * cR0 + n.y * cR1 + d * cR2 + cR3;\n"
-"  float2 pu = float2(q.x / q.w * 0.5 + 0.5, 0.5 - q.y / q.w * 0.5);\n"
+// (the history holds the picture without this frame's offset: it is put back, or the whole picture would shake by it)
+"  float2 pn = q.xy / q.w + cJit.xy; float2 pu = float2(pn.x * 0.5 + 0.5, 0.5 - pn.y * 0.5);\n"
 "  float4 hi = clamp(Hist(pu), mn, mx);\n"
 "  float w = cPrm.x;\n"
 "  if (q.w <= 0 || pu.x < 0 || pu.y < 0 || pu.x > 1 || pu.y > 1) w = 0;\n"

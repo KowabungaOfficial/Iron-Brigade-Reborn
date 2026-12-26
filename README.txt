@@ -1,4 +1,4 @@
-IRON BRIGADE REBORN 3.5.5
+IRON BRIGADE REBORN 3.5.6
 =========================
 
 INSTALL
@@ -11,6 +11,17 @@ INSTALL
 No game files are changed. To uninstall, delete dinput8.dll, ibr_net.dll
 and the dxvk folder (and IronBrigadeReborn.ini, IronBrigadeReborn.log and
 IronBrigade_d3d9.log, which are created).
+
+UPDATES
+- A few seconds after the game starts, the mod asks GitHub whether there
+  is a newer version. If there is, the main menu offers it, once each time
+  you start the game.
+- YES downloads and installs it and starts the game again. Your settings
+  and saves are kept. NO asks again next time. NEVER SHOW AGAIN turns the
+  check off; to turn it back on: GRAPHICS OPTIONS > MORE OPTIONS > CHECK
+  FOR UPDATES, or F10 > Updates.
+- Nothing is downloaded or installed unless you choose YES. If anything
+  goes wrong, the old files are put back.
 
 WHERE THE OPTIONS ARE
 Help & Options > Settings & Controls
@@ -32,10 +43,10 @@ Help & Options > Settings & Controls
   bloom on/off.
 - GRAPHICS OPTIONS: frame rate, frame rate counter, supersampling,
   texture filter, shadow quality, shadow distance, draw distance, object
-  detail, grass, grass distance, grass brightness.
+  detail, grass, grass distance, grass brightness, VULKAN (DXVK) on/off.
 - GRAPHICS OPTIONS > MORE OPTIONS: fog, smoke and dust, bloom strength,
   depth of field, vignette, color grading, button icons, more pads on/off,
-  VULKAN (DXVK) on/off, HUD AT SCREEN EDGES, and three one-click presets.
+  HUD AT SCREEN EDGES, CHECK FOR UPDATES, and three one-click presets.
 - Dragging a slider all the way to the right gives its maximum.
 Motion blur, chromatic aberration and lens flares are not in this game
 (the glow around muzzle flashes, fires and engines is part of those
@@ -48,7 +59,7 @@ BORDERLESS WINDOW
 - Alt+Enter and the game's own Fullscreen setting switch between this and
   fullscreen. Turning Borderless off goes back to fullscreen.
 
-VULKAN (DXVK) (GRAPHICS OPTIONS > MORE OPTIONS, ON BY DEFAULT)
+VULKAN (DXVK) (GRAPHICS OPTIONS, ON BY DEFAULT)
 - ON: the game draws through DXVK 3.2.1 (the dxvk folder), which turns
   its Direct3D 9 into Vulkan. Frames reach the screen in step with the
   monitor, so motion can look smoother.

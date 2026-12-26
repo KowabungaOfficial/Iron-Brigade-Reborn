@@ -21,7 +21,8 @@ Iron Brigade Reborn is `dinput8.dll`, which sits next to the game (plus `ibr_net
 online play, and the `dxvk` folder for Vulkan). It runs the whole game at a higher rate (not just the camera: physics, weapons, enemies and timers
 keep their original speed), adds a full page of graphics options to the game's own
 Settings menu, and reads Xbox, PlayStation, Switch and most other controllers. No game
-file is changed, and it works offline.
+file is changed, and it works offline. (With an internet connection it looks for a newer version when the game starts;
+that can be turned off, see [Updates](#updates).)
 
 
 Installation
@@ -31,6 +32,8 @@ Installation
 2. Copy `dinput8.dll`, `ibr_net.dll` and `dxvk` to the game directory next to `IronBrigade.exe`.
    (`ibr_net.dll` is only for online play: the world list, invite codes and P2P. The `dxvk` folder is for Vulkan.)
 3. Start the game. In Display Settings, pick your resolution with the highest Hz listed.
+
+From version 3.5.6 on, the mod offers newer versions itself: see [Updates](#updates).
 
 To uninstall, delete `dinput8.dll`, `ibr_net.dll` and the `dxvk` folder (and `IronBrigadeReborn.ini`,
 `IronBrigadeReborn.log` and `IronBrigade_d3d9.log`).
@@ -137,6 +140,8 @@ Features
   (the Volume Mixer still shows 100% then), follows the Windows default sound device, and picks the sound back up
   when the device is reset or comes back (a monitor's or TV's HDMI/DisplayPort sound, a headset), instead of staying
   silent for the rest of the run. F10 shows where the sound is playing.
+- **Updates:** a newer version is offered on the main menu, and installed only if you choose Yes. See
+  [Updates](#updates).
 - **Backup panel:** F10 opens the same options over the game.
 
 
@@ -149,8 +154,8 @@ Help & Options > Settings & Controls
 | --- | --- |
 | Settings & Controls | Invert Camera Y, Controller Vibration, Mouse Sensitivity, Controller Sensitivity, FOV (right end = 120), the remapping pages, Audio Settings, Display Settings, Graphics Options |
 | Display Settings | Subtitles, brightness, resolution, fullscreen, borderless window, VSync, shadows, SSAO, FXAA, TAA, TAA sharpness, bloom on/off |
-| Graphics Options | Frame rate, frame rate counter, supersampling, texture filter, shadow quality, shadow distance, draw distance, object detail, grass, grass distance, grass brightness |
-| Graphics Options > More Options | Fog, smoke and dust, bloom strength, depth of field, vignette, color grading, button icons, more pads, Vulkan (DXVK), presets (Clean Image, Original Look, Highest Quality) |
+| Graphics Options | Frame rate, frame rate counter, supersampling, texture filter, shadow quality, shadow distance, draw distance, object detail, grass, grass distance, grass brightness, Vulkan (DXVK) |
+| Graphics Options > More Options | Fog, smoke and dust, bloom strength, depth of field, vignette, color grading, button icons, more pads, HUD at screen edges, check for updates, presets (Clean Image, Original Look, Highest Quality) |
 
 The game has no motion blur, chromatic aberration or lens flares to switch off. (The glow around muzzle flashes, fires
 and mech engines is part of those effects; Bloom has its own switch and strength.)
@@ -160,6 +165,29 @@ F10 panel, under Online.
 
 The `-ssaa2x` and `-ssaa4x` launch options still work while Supersampling is set to Off;
 a setting in the menu takes their place.
+
+
+Updates
+-------
+
+A few seconds after the game starts, the mod asks GitHub for the latest release. If it is newer than yours, the main
+menu shows this, once each time you start the game:
+
+> **Update Available (3.5.6 → 3.5.7)**
+> Would you like to download and install the latest update?
+> [Yes] [No] [Never Show Again]
+
+- **Yes** downloads the release's zip from GitHub, installs the files in it and starts the game again. Your settings
+  (`IronBrigadeReborn.ini`) and saves are not touched.
+- **No** closes the question until the next time you start the game.
+- **Never Show Again** turns the check off. To turn it back on: Graphics Options > More Options > Check for Updates, or
+  F10 > Updates.
+
+Nothing is downloaded or installed unless you choose Yes. Esc (or B) stops a download. The download has to match the
+size and SHA-256 that GitHub lists for the release, and every file is unpacked and checked before the first one is
+replaced; if a file can't be replaced, the old ones are put back and the game says why. It works with the mouse, the
+keyboard and a controller. The check itself only asks GitHub for the latest release and sends nothing but the mod's
+version.
 
 
 TAA
@@ -186,7 +214,7 @@ Display Settings > TAA (and F10 > Edges and textures). Off by default.
 Vulkan (DXVK)
 -------
 
-Graphics Options > More Options > Vulkan (DXVK), and F10 > Display. On by default.
+Graphics Options > Vulkan (DXVK), and F10 > Display. On by default.
 
 - **On:** the game draws through DXVK 3.2.1 (the `dxvk` folder), which turns the game's Direct3D 9 into Vulkan.
   Frames reach the screen in step with the monitor, so motion can look smoother.
@@ -371,6 +399,15 @@ Iron Brigade Reborn is released under the MIT License. See `LICENSE` and `THIRD-
 
 Changelog
 -------
+
+**3.5.6**
+- Fixed: Enter, Esc and mouse clicks did nothing in the game's menus, so only a controller worked ([#17](../../issues/17)), and closing the game left it running without a window, with its sound still playing ([#18](../../issues/18)). Both had the same cause and came with 3.5.5 on Vulkan, when the game started in fullscreen and then went to a window (with Borderless Window off): DXVK puts its own message handler on the game's window in fullscreen, and couldn't take it off again because the mod's was on top of it. The game's window then no longer passed on any messages: no keys and clicks for the menus, and no word that the window had closed. The mod's handler now goes in when the game creates its window, underneath anything that is added later.
+- Fixed: flickering and jittering grass and particles in online games ([#16](../../issues/16)). Online, the game updates 60 times a second and frames in between are made by moving everything to where it is at that moment. Each patch of grass was matched with "the same draw" of the update before, so whenever a patch came into view or left it, all the others were matched with a neighbour and jumped for a frame. Particles were matched by chance, or not at all and then drawn from a different camera than the world around them: smoke and glows shook, and now and then one flashed across the screen. In-between frames are now made from one exact camera for everything: the world, grass, lights, shadows and particles move together, and each particle is put where its own speed has it at that moment.
+- Frames between two updates are now spaced evenly. Before, whenever updates and frames drifted past each other, one frame could show the same moment as the last and the next one jumped twice as far.
+- Fixed: with TAA on, the whole picture shook by up to half a pixel every frame, in single-player too, which showed most on grass, wires and other thin things. TAA draws each frame a fraction of a pixel apart, and looked up the frames before it in the wrong place by exactly that much. The picture now stands still, and is a little sharper.
+- New: updates. A few seconds after the game starts, the mod looks on GitHub for a newer version and offers it on the main menu: Yes downloads and installs it and starts the game again, No asks again next time, Never Show Again turns it off. Nothing is downloaded or installed unless you choose Yes, and settings and saves are kept. See [Updates](#updates).
+- Check for Updates is on the More Options page (and in F10 > Updates). To make room, Vulkan (DXVK) moved from More Options to Graphics Options, above the More Options button.
+- Tested in game at 4K: the menus by keyboard and mouse and closing the game, in fullscreen, in a window and borderless, on Vulkan and on Direct3D 9; two players in a co-op mission, measuring consecutive frames; split screen; and an update from GitHub from question to restart, including a cancelled and a failed one.
 
 **3.5.5**
 - Fixed: no sound at all, while the Windows Volume Mixer showed the game at 100%. Besides the slider the Volume Mixer shows, Windows keeps a volume for each of a program's channels (left, right) and remembers it from run to run; it had the game's channels at 0%, so the game's sound reached Windows and was mixed in at nothing. The mod now checks the game's channels the moment the game starts its sound (and whenever the sound output is reopened) and turns them back to 100% if they are all at nothing. On the PC this was found on, a recording of what Windows sent to the speakers was silent while the game played; with the channels back up the sound came through, and with them set back to 0% on purpose, the release build turned them up again before the title screen. What set them to 0% in the first place is not known.

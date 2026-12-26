@@ -12,6 +12,12 @@
 #define M_PI 3.14159265358979323846
 #endif
 
+#ifndef IBR_VERSION
+#define IBR_VERSION "3.5.6"          // also in README.md and README.txt
+#endif
+#define IBR_WIDE2(s) L##s
+#define IBR_WIDE(s) IBR_WIDE2(s)
+#define IBR_VERSIONW IBR_WIDE(IBR_VERSION)
 struct Settings {
     int   frameRate = 120;      // simulation + render rate; applied at startup only
     int   dof = 0, vignette = 0;                 // lens effects (off by default)
@@ -37,6 +43,7 @@ struct Settings {
     int   netPort = 28650;      // the host's game port (TCP)
     uint32_t netKey = 0;        // who this player is online when Steam is not signed in
     int   hudEdges = 1;         // on a screen wider than 16:9: the HUD's side elements at the screen's edges (0: in the middle 16:9)
+    int   updateCheck = 1;      // look on GitHub for a newer version after the start, and offer it on the main menu
     int   vulkan = 1;           // draw through DXVK (Direct3D 9 on Vulkan) from the dxvk folder (default); off: Windows' Direct3D 9. Next start.
 };
 extern Settings cfg;
@@ -103,6 +110,7 @@ extern bool g_menuReady, g_nativeMenu;
 
 // display.cpp
 void InstallDisplay(HMODULE exe);
+void InstallWindow(HMODULE exe);  // the game's window messages (overlay.cpp)
 void InstallSound(HMODULE exe);   // the game's sound engine (sound.cpp)
 void InstallWide();              // screens wider than 16:9 (wide.cpp)
 void WideUpdate();
@@ -174,6 +182,15 @@ bool SplitRumbleFor(int player, WORD* low, WORD* high);
 int  SplitKbmOwner();                       // -1 off, 0 nobody, else the player with the keyboard and mouse
 bool SplitInputMessage(HWND h, UINT m, WPARAM w, LPARAM l);   // player 1's window: true when the message was used
 bool SplitJoinOpen();
+// update.cpp: a newer version on GitHub, offered on the title screen's main menu
+void UpdateWaitForOld();                    // first thing: the copy that installed an update is still closing
+void UpdateCheckNow();
+void UpdatePump();                          // the game's thread
+void UpdateMenu(bool open);                 // the title screen's main menu opened, or something was chosen in it
+bool UpdateOpen();
+bool UpdateMessage(HWND h, UINT m, WPARAM w, LPARAM l);
+void UpdateDraw(float w, float h);          // render thread, inside an ImGui frame
+const char* UpdateStatus();
 void SplitJoinDraw(float w, float h);       // render thread, inside an ImGui frame
 void SplitInputPump();                      // main thread
 void SplitMenuPressed();                    // the game's menu item "Split screen"

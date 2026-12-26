@@ -104,7 +104,9 @@ def gpFill():
     this.gpSlider(a.r8, 14, "GRASS", 0, 100)
     this.gpChoice(a.r9, 20, "GRASS DISTANCE", ["ORIGINAL", "FAR", "VERY FAR", "MAXIMUM"])
     this.gpSlider(a.r10, 23, "GRASS BRIGHTNESS", 20, 100)
-    this.gpButton(a.r11, "MORE OPTIONS", "gpMore")
+    this.gpToggle(a.r11, 26, "VULKAN (DXVK)")
+    this.gpVulkanLabel(a.r11)
+    this.gpButton(a.r12, "MORE OPTIONS", "gpMore")
     b = this.page7
     b.h0.text = "MORE OPTIONS"
     this.gpToggle(b.r0, 7, "FOG")
@@ -115,9 +117,8 @@ def gpFill():
     this.gpToggle(b.r5, 6, "COLOR GRADING")
     this.gpChoice(b.r6, 16, "BUTTON ICONS", ["AUTOMATIC", "XBOX", "PLAYSTATION"])
     this.gpToggle(b.r7, 15, "MORE PADS")
-    this.gpToggle(b.r8, 26, "VULKAN (DXVK)")
-    this.gpVulkanLabel(b.r8)
-    this.gpToggle(b.r9, 27, "HUD AT SCREEN EDGES")
+    this.gpToggle(b.r8, 27, "HUD AT SCREEN EDGES")
+    this.gpToggle(b.r9, 28, "CHECK FOR UPDATES")
     this.gpButton(b.r10, "PRESET: CLEAN IMAGE", "gpClean")
     this.gpButton(b.r11, "PRESET: ORIGINAL LOOK", "gpOriginal")
     this.gpButton(b.r12, "PRESET: HIGHEST QUALITY", "gpHighest")
@@ -197,7 +198,7 @@ def setupMenuControls():
             if this.m_bOptionsChanged: l3.push(this.saveButton)
     a = this.page6
     b = this.page7
-    la = [a.r0, a.r1, a.r2, a.r3, a.r4, a.r5, a.r6, a.r7, a.r8, a.r9, a.r10, a.r11]
+    la = [a.r0, a.r1, a.r2, a.r3, a.r4, a.r5, a.r6, a.r7, a.r8, a.r9, a.r10, a.r11, a.r12]
     lb = [b.r0, b.r1, b.r2, b.r3, b.r4, b.r5, b.r6, b.r7, b.r8, b.r9, b.r10, b.r11, b.r12]
     if this.m_bIsGamepad == False:
         if this.iPage == 6: la.push(this.backButton)
@@ -208,8 +209,8 @@ def setupMenuControls():
     _global.Options.OptionsControl.setupMenu(lb, True)
 P.setupMenuControls = setupMenuControls
 
-# A twelfth row (the Graphics and Display pages) reaches down to the Back and Save buttons and the controller hint bar:
-# on those pages and the mod's others they sit lower, and on More Options (thirteen rows) one row lower again.
+# A twelfth row (the Display page) reaches down to the Back and Save buttons and the controller hint bar: there they sit
+# lower, and on the mod's own pages (thirteen rows) one row lower again.
 def gpLower(on):
     if this.gpBackY == None:
         this.gpBackY = this.backButton._y
@@ -217,7 +218,7 @@ def gpLower(on):
         this.gpHintY = this.hintbar._y
     if on:
         d = LOWER
-        if this.iPage == 7: d = DEEPER
+        if this.iPage > 5: d = DEEPER
         this.backButton._y = this.gpBackY + d
         this.saveButton._y = this.gpSaveY + d
         this.hintbar._y = this.gpHintY + d
@@ -257,7 +258,7 @@ def exitToMenu():
         this.gpSet(41, 0)
         if this.iPage == 7:
             this.gotoPage(6)
-            _global.g_Navigator.SetCurrentFocus(this.page6.r11)
+            _global.g_Navigator.SetCurrentFocus(this.page6.r12)
         else:
             this.gotoPage(1)
             _global.g_Navigator.SetCurrentFocus(this.page1.gp_graphics)

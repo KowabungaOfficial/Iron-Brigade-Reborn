@@ -15,12 +15,12 @@ DIV_X, DIV_W, DIV_SHIFT = 234, 24, 30
 # and choices draw their label 0.8 units above their origin, sliders 2 units above, buttons 15 units below.
 OFF = {69: 0.8, 79: 2.0, 85: 0.8, 28: -15}
 # Graphics: frame rate, frame rate counter, supersampling, texture filter, shadow quality, shadow distance, draw
-# distance, object detail, grass, grass distance, grass brightness, More Options. More Options: fog, smoke and dust,
-# bloom, depth of field, vignette, color grading, button icons, more pads, Vulkan (DXVK), HUD at the screen's edges,
-# three presets.
-# A twelfth row (Graphics, Display and More Options) reaches where the Back button and the controller hint bar sit, so on those pages
-# and the mod's others they are drawn this much lower.
-ROWS6 = [CHO, TOG, CHO, CHO, CHO, SLI, SLI, SLI, SLI, CHO, SLI, BTN]
+# distance, object detail, grass, grass distance, grass brightness, Vulkan (DXVK), More Options. More Options: fog,
+# smoke and dust, bloom, depth of field, vignette, color grading, button icons, more pads, HUD at the screen's edges,
+# check for updates, three presets.
+# A twelfth row (the Display page) reaches where the Back button and the controller hint bar sit, so there they are
+# drawn this much lower.
+ROWS6 = [CHO, TOG, CHO, CHO, CHO, SLI, SLI, SLI, SLI, CHO, SLI, TOG, BTN]
 LOWER = 24
 ROWS7 = [TOG, TOG, SLI, TOG, TOG, TOG, CHO, TOG, TOG, TOG, BTN, BTN, BTN]
-DEEPER = round(LOWER + LINES[10] - LINES[9], 1)    # and on More Options, with its thirteenth row, one row lower again
+DEEPER = round(LOWER + LINES[10] - LINES[9], 1)    # and on the mod's own pages, with their thirteenth row, one row lower again
